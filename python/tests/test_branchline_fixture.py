@@ -76,7 +76,7 @@ def acquire_serial(out,n,rate=10.,**options):
                  "--mesh",str(n),"--port",str(port),"--out",str(destination)]
         for name,flag in (("kind","--kind"),("line_mm","--line-mm"),("feed","--feed-mm"),
                           ("padding","--padding-mm"),("end_db","--end-db"),("cap_s","--cap-ns"),
-                          ("dt_factor","--dt-factor")):
+                          ("dt_factor","--dt-factor"),("arm_design","--arm-design")):
             if name in options:
                 value=options[name]*1e9 if name=="cap_s" else options[name]
                 command += [flag,str(value)]
@@ -152,6 +152,49 @@ class BranchlineControls(unittest.TestCase):
                     self.assertAlmostEqual(p["stop"][1]-p["start"][1],original["w50_mm"],places=13)
                     for z in (p["start"][2],p["stop"][2]):
                         self.assertIn(z,meta["mesh_mm"]["z"])
+
+    def test_corner_estimate_preserves_widths_material_and_the_nominal_baseline(self):
+        for n,cells,step in ((4,513475,3.1637397442968413e-13),
+                             (6,893103,2.422866762794692e-13),
+                             (8,1310031,1.5252177952531722e-13)):
+            with self.subTest(mesh=n):
+                _,nominal=f.build(n,1)
+                _,candidate=f.build(n,1,arm_design=f.CORNER_ESTIMATE)
+                original=nominal["geometry"]
+                geometry=candidate["geometry"]
+                self.assertEqual(original,f.geometry())
+                self.assertNotIn("arm_design",nominal)
+                self.assertEqual(candidate["arm_design"],f.CORNER_ESTIMATE)
+                self.assertEqual((geometry["horizontal_mm"],geometry["vertical_mm"]),f.CORNER_LENGTHS_MM)
+                self.assertAlmostEqual(geometry["y_board_half_mm"]-original["y_board_half_mm"],
+                                       (geometry["vertical_mm"]-original["vertical_mm"])/2)
+                self.assertEqual({key for key in geometry if geometry[key]!=original[key]},
+                                 {"horizontal_mm","vertical_mm","y_board_half_mm"})
+                self.assertEqual(candidate["mesh_mm"]["z"],nominal["mesh_mm"]["z"])
+                self.assertEqual(candidate["native_cells"],cells)
+                self.assertAlmostEqual(candidate["declared_dt_s"],step,delta=1e-27)
+                self.assertLessEqual(candidate["declared_dt_s"],nominal["declared_dt_s"])
+
+        _,ordinary=f.build(6,1,arm_design=f.CORNER_ESTIMATE)
+        for length in f.LINE_LENGTHS:
+            _,line=f.build(6,1,kind="line",line_mm=length,arm_design=f.CORNER_ESTIMATE)
+            self.assertEqual(line["declared_dt_s"],ordinary["declared_dt_s"])
+
+    def test_corner_study_refuses_nominal_columns(self):
+        settings=dict(n=4,kind="hybrid",feed_mm=f.FEED,padding_mm=f.PAD,
+                      end_db=f.END_DB,cap_s=f.CAP_S,dt_factor=f.DT_FACTOR)
+        with patch.object(f,"matrix",return_value=(f.reference(),settings)) as read:
+            with self.assertRaisesRegex(ValueError,"incorrect arm design for n4"):
+                f.study("unread-output",arm_design=f.CORNER_ESTIMATE)
+        self.assertEqual(read.call_count,1)
+
+    def test_corner_estimate_n8_at_65_mcps_is_deferred_before_spawn(self):
+        with tempfile.TemporaryDirectory() as temp,patch(__name__+".popen_group") as start:
+            out=Path(temp)/"n8"
+            with self.assertRaisesRegex(ValueError,"exceeds 30"):
+                acquire_serial(out,8,65.,arm_design=f.CORNER_ESTIMATE)
+            start.assert_not_called()
+            self.assertFalse(out.exists())
 
     def test_thirds_brackets_cover_actual_metal_edges_without_sliver_cells(self):
         for n in f.MESHES:
@@ -326,7 +369,8 @@ class BranchlineControls(unittest.TestCase):
     def test_invalid_controls_and_over_budget_are_refused_before_launch(self):
         for n,p,options in ((True,1,{}),(7,1,{}),(4,True,{}),(4,5,{}),(4,1,dict(kind="other")),
                 (4,1,dict(line_mm=21.)),(4,1,dict(feed=14.)),(4,1,dict(cap_s=1e-9)),
-                (4,1,dict(dt_factor=True)),(4,1,dict(dt_factor=1.1))):
+                (4,1,dict(dt_factor=True)),(4,1,dict(dt_factor=1.1)),
+                (4,1,dict(arm_design="unknown")),(3,1,dict(arm_design=f.CORNER_ESTIMATE))):
             with self.assertRaises(ValueError):
                 f.build(n,p,**options)
         for freq in ([],[0],[np.nan],[4e9]):
@@ -402,8 +446,10 @@ def main():
     for name in ("preflight","fdtd","analyse","study"):
         action.add_argument("--"+name,action="store_true")
     parser.add_argument("--out",type=Path,required=True)
-    parser.add_argument("--mesh",type=int,choices=f.MESHES+f.DEFERRED_MESHES,default=f.MESHES[0])
+    parser.add_argument("--mesh",type=int,choices=f.MESHES+f.DEFERRED_MESHES)
     parser.add_argument("--kind",choices=("hybrid","line"),default="hybrid")
+    parser.add_argument("--arm-design",choices=("nominal",f.CORNER_ESTIMATE),default="nominal",
+                        help="choose nominal quarter-wave arms or the separately estimated lengths")
     parser.add_argument("--line-mm",type=float,choices=f.LINE_LENGTHS,default=20.)
     parser.add_argument("--feed-mm",type=float,choices=(f.FEED,f.LONG_FEED),default=f.FEED)
     parser.add_argument("--padding-mm",type=float,choices=(f.PAD,f.FAR_PAD),default=f.PAD)
@@ -416,9 +462,14 @@ def main():
     args=parser.parse_args()
     options=dict(kind=args.kind,line_mm=args.line_mm,feed=args.feed_mm,padding=args.padding_mm,
                  end_db=args.end_db,cap_s=args.cap_ns/1e9,dt_factor=args.dt_factor)
+    meshes=f.MESHES
+    if args.arm_design==f.CORNER_ESTIMATE:
+        options["arm_design"]=args.arm_design
+        meshes=f.CORNER_MESHES
+    mesh=meshes[0] if args.mesh is None else args.mesh
     if args.preflight:
         args.out.mkdir(parents=True,exist_ok=False);rows=[]
-        for n in f.MESHES:
+        for n in meshes:
             sim,meta=f.build(n,1,**options)
             path=args.out/f"n{n}.xml";sim.fdtd.Write2XML(str(path))
             rows.append(dict(meta=meta,input_sha256=f.sha(path),forecast_seconds=forecast(meta,args.rate_mcps)))
@@ -427,11 +478,11 @@ def main():
     elif args.analyse:
         print(json.dumps(f.matrix(args.out)[1],indent=2))
     elif args.study:
-        print(json.dumps(f.study(args.out),indent=2))
+        print(json.dumps(f.study(args.out,arm_design=args.arm_design),indent=2))
     elif args.worker_case:
-        print(json.dumps(f.acquire(args.out,args.mesh,args.port,**options),indent=2))
+        print(json.dumps(f.acquire(args.out,mesh,args.port,**options),indent=2))
     else:
-        print(json.dumps(acquire_serial(args.out,args.mesh,args.rate_mcps,**options),indent=2))
+        print(json.dumps(acquire_serial(args.out,mesh,args.rate_mcps,**options),indent=2))
 
 
 if __name__=="__main__":
