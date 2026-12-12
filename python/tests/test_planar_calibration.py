@@ -86,6 +86,21 @@ class RelativePlaneAlignmentTests(unittest.TestCase):
                                distances_m=[.01, .013])
         np.testing.assert_allclose(corrected, shift_reference_planes(measured, gamma, [.01, .013]), atol=4e-14)
 
+    def test_adding_a_lossy_line_preserves_tiny_reciprocal_transmissions(self):
+        # 2:1 transformer followed by k matched segments. Each segment has
+        # 20 dB loss and 90 degrees of phase. No cascade inversion in the oracle.
+        def standard(k):
+            q = (1 / 10j) ** k
+            return np.array([[[.6, .8*q], [.8*q, -.6*q*q]]])
+
+        result = shift_reference_planes_from_lines(
+            standard(0), standard(1), standard(2), length_difference_m=.01,
+            beta_hint=[np.pi / .02], distances_m=[-.1, 0.], line_ports=[1, 2])
+        expected = standard(10)
+        np.testing.assert_allclose(result[0, (0, 1), (1, 0)], expected[0, (0, 1), (1, 0)],
+                                   rtol=1e-12, atol=1e-22)
+        np.testing.assert_allclose(result, expected, rtol=1e-12, atol=1e-14)
+
     def test_unresolved_modes_and_invalid_inputs_are_refused(self):
         for args in (dict(line_ports=[1]), dict(line_ports=[1, 3]), dict(line_ports=[1., 2.]),
                      dict(distances_m=[0, np.nan]), dict(length_difference_m=0), dict(beta_hint=[0]),

@@ -390,12 +390,16 @@ def shift_reference_planes_from_lines(s, s_short, s_long, *, length_difference_m
              _relative_line_modes(short[:, ::-1, ::-1], long[:, ::-1, ::-1], phase_hint)]
     logs, vectors = (np.stack(pair, axis=1)[:, sides - 1] for pair in zip(*modes))
     with np.errstate(over="ignore", invalid="ignore"):
-        eigen = _finite_exp(-logs * (distances / separation)[None, :, None])
+        exponents = -logs * (distances / separation)[None, :, None]
+        eigen = _finite_exp(exponents)
+        # Similarity preserves the determinant. Subtracting a*d - b*c can
+        # lose it entirely for a long, lossy line behind a mismatched launch.
+        determinant = _finite_exp(exponents.sum(axis=-1))
     embed = (vectors * eigen[..., None, :]) @ np.linalg.inv(vectors)
     if not np.isfinite(embed).all() or np.any(np.abs(embed[..., 0, 0]) < 1e-12):
         raise ValueError("relative feed cascade has no finite scattering representation")
-    a, b, c, d = (embed[..., i, j] for i, j in ((0, 0), (0, 1), (1, 0), (1, 1)))
-    r1, t2, t1, r2 = c/a, (a*d-b*c)/a, 1/a, -b/a
+    a, b, c = embed[..., 0, 0], embed[..., 0, 1], embed[..., 1, 0]
+    r1, t2, t1, r2 = c/a, determinant/a, 1/a, -b/a
     eye = np.eye(n)
     try:
         incident = np.linalg.solve(eye - r2[..., None]*s, t1[..., None]*eye)
