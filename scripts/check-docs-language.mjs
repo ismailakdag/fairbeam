@@ -27,11 +27,12 @@ try {
   const page = await browser.newPage();
   const errors = [];
   const statsUrl = new URL("/api/project-stats", base).href;
+  const localStatic = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname);
   let staticStatsFallback = false;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", (response) => {
     // The documented static HTTP server has no deployed statistics API.
-    if (response.url() === statsUrl && response.status() === 404) {
+    if (localStatic && response.url() === statsUrl && response.status() === 404) {
       staticStatsFallback = true;
       return;
     }
