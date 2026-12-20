@@ -346,7 +346,7 @@ def compare(root,layout="thin"):
                 qualified=qualified,design_frequency_hz=float(f.F0),design_frequency_qualified=point_qualified)
 
 
-def main():
+def main(*, supervise=False):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("prepare","run","evaluate","compare"))
     parser.add_argument("--out",type=Path,required=True)
@@ -357,6 +357,9 @@ def main():
     parser.add_argument("--expanded",action="store_true")
     parser.add_argument("--engine",choices=("cpu","gpu"),default="gpu")
     a=parser.parse_args()
+    if supervise and a.action == "run":
+        from tests.fixture_deadline import launch
+        return launch("tests.double_stub_local_fixture")
     params=(a.layout,a.mesh,a.kind,a.port,a.expanded)
     path=case_path(a.out.resolve(),*params)
     if a.action=="prepare":
@@ -372,4 +375,4 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    main(supervise=True)

@@ -1173,8 +1173,12 @@ Example 5.2. Each scope meets its target, successive mesh and independent bounda
 The planar line also meets the separate time step control. Tapers meet two profile
 refinement limits. The record includes reproduction commands.
 
-The lumped match in 5.1, the loaded shunt-stub match in 5.2 and the double-stub match in
-5.4 have open stopping or numerical gates. Strict Chebyshev/Klopfenstein ripple compliance,
+The compact single-edge L match in 5.1 meets its sampled circuit limits. The loaded
+shorted tee in 5.2 meets the matching criteria at 2 GHz only. These results do not
+qualify other geometries or resolve the intermittent fused CUDA failure in
+[issue #476](https://github.com/ismailakdag/fairbeam/issues/476). The double-stub
+match in 5.4 still misses its stopping criterion on the finest grid.
+Strict Chebyshev/Klopfenstein ripple compliance,
 practical PCB layouts and arbitrary Designer measurements are outside the accepted scopes.
 
 ## 22. Chapter 6 comparison scopes
@@ -1201,7 +1205,8 @@ frequency targets remain open. A separately dimensioned open strip meets its
 The 6.4 conductor-only sheet frequency and Q pass in the common observation
 interval. The longer azimuth record exceeds the individual-terminal fit limit.
 
-Open dielectric-resonator Q, bulk-copper cavity decay, practical coupling gaps and
+For 6.5 the open dielectric-resonator pole Q comparison covers only the fixed-profile
+Cartesian meshes and the two measured loss states. Bulk-copper cavity decay, practical coupling gaps and
 unmeasured external/radiation-Q partitions remain excluded. Examples
 6.7/6.8 are calculation-only. The record links the fixture PRs and reproduction
 commands; no gallery model, generated bundle or textbook content is added.

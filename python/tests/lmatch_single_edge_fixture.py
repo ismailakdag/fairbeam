@@ -10,6 +10,7 @@ native-clock and fixed-clock cohorts.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -137,7 +138,8 @@ def run(case, path, exterior="pml", clock="native"):
     load = UI_data(["load_voltage"], str(raw), freq).ui_f_val[0]
     np.savez_compressed(path/"data.npz", f=freq, v=port.uf_tot, i=port.if_tot,
                         vr=load, gamma=port.uf_ref/port.uf_inc)
-    write_json(path/"report.json", dict(run=sim.run_stats))
+    write_json(path/"report.json", dict(run=sim.run_stats,
+        cuda_fused_step_requested=os.environ.get("OPENEMS_CUDA_FUSED_STEP")))
     return read_case(case, path, exterior, clock)[0]
 
 
@@ -229,7 +231,7 @@ def compare(root, exterior="pml", clock="native"):
                 and all(row["passes"] for row in differences))
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "run", "compare"))
     parser.add_argument("--case", choices=CASES, default="n1")
@@ -237,6 +239,9 @@ def main():
     parser.add_argument("--exterior", choices=("pec", "pml"), default="pml")
     parser.add_argument("--clock", choices=CLOCKS, default="native")
     args = parser.parse_args()
+    if supervise and args.action == "run":
+        from tests.fixture_deadline import launch
+        return launch("tests.lmatch_single_edge_fixture", split_cuda=True)
     if args.action == "prepare":
         prepare(args.case, args.out, args.exterior, args.clock)
         result = identity(args.case, args.exterior, args.clock)
@@ -248,4 +253,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(supervise=True)

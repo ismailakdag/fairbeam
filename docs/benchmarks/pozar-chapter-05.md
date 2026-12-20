@@ -148,6 +148,15 @@ attempts and the numerically identical successful replay with
 \`OPENEMS_CUDA_FUSED_STEP=0\`. The runtime observation is tracked in
 [issue #476](https://github.com/ismailakdag/fairbeam/issues/476).
 
+On Windows the single-edge fixture CLI now requests separate CUDA half-steps
+in its worker by default. To reproduce the fused path set
+`OPENEMS_CUDA_FUSED_STEP=1` before launching that fixture. The receipt stores the
+requested setting. The backend can still veto fusion. This does not change the
+application's solver defaults. Each native `run` command in the single-edge,
+two-port shunt, local double-stub and rectangular bulk-copper fixtures has a
+30-minute wall deadline including setup. Failed acquisitions are never retried
+by the fixture.
+
 For the independently specified 2 GHz matching point in 5.2, the through and
 shorted-tee geometries use the same transverse strip-edge rule and independent
 two-port excitation columns. The load is the fixture's ideal external series RC.

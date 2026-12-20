@@ -1,0 +1,64 @@
+diff --git a/FDTD/operator_gpu.cpp b/FDTD/operator_gpu.cpp
+index 8d998ef..b52e1c0 100644
+--- a/FDTD/operator_gpu.cpp
++++ b/FDTD/operator_gpu.cpp
+@@ -25,10 +25,11 @@ using std::cout;
+ using std::cerr;
+ using std::endl;
+ 
+-Operator_GPU* Operator_GPU::New(const std::string& backend)
++Operator_GPU* Operator_GPU::New(const std::string& backend, unsigned int hostThreads)
+ {
+ 	cout << "Create FDTD operator (GPU)" << endl;
+ 	Operator_GPU* op = new Operator_GPU(backend);
++	op->m_HostThreads = hostThreads;
+ 	op->Init();
+ 	return op;
+ }
+@@ -50,7 +51,11 @@ Engine* Operator_GPU::CreateEngine()
+ 
+ void Operator_GPU::ThreadRanges(std::vector<unsigned int>& start, std::vector<unsigned int>& stop) const
+ {
+-	std::vector<unsigned int> jobs = AssignJobs2Threads(numLines[0], AvailableCPUs(), true);
++	if (numLines[0] == 0)
++		return;
++	const unsigned int available = AvailableCPUs();
++	const unsigned int limit = m_HostThreads && m_HostThreads < available ? m_HostThreads : available;
++	std::vector<unsigned int> jobs = AssignJobs2Threads(numLines[0], limit, true);
+ 	unsigned int line = 0;
+ 	for (size_t n=0; n<jobs.size(); ++n)
+ 	{
+diff --git a/FDTD/operator_gpu.h b/FDTD/operator_gpu.h
+index a6058e3..19e99eb 100644
+--- a/FDTD/operator_gpu.h
++++ b/FDTD/operator_gpu.h
+@@ -30,7 +30,7 @@ class Operator_GPU : public Operator
+ {
+ public:
+ 	//! Create a new operator for the GPU backend \a backend (see GPU_Backend::New)
+-	static Operator_GPU* New(const std::string& backend="auto");
++	static Operator_GPU* New(const std::string& backend="auto", unsigned int hostThreads=0);
+ 	virtual ~Operator_GPU();
+ 
+ 	virtual Engine* CreateEngine();
+@@ -49,6 +49,7 @@ protected:
+ 	void ThreadRanges(std::vector<unsigned int>& start, std::vector<unsigned int>& stop) const;
+ 
+ 	std::string m_Backend;
++	unsigned int m_HostThreads = 0;
+ };
+ 
+ #endif // OPERATOR_GPU_H
+diff --git a/openems.cpp b/openems.cpp
+index cc1852e..28f9d28 100644
+--- a/openems.cpp
++++ b/openems.cpp
+@@ -780,7 +780,7 @@ bool openEMS::SetupOperator()
+ 	}
+ 	else if ((m_engine == EngineType_GPU) || (m_engine == EngineType_GPU_Reference))
+ 	{
+-		FDTD_Op = Operator_GPU::New(m_engine == EngineType_GPU_Reference ? "reference" : "auto");
++		FDTD_Op = Operator_GPU::New(m_engine == EngineType_GPU_Reference ? "reference" : "auto", m_engine_numThreads);
+ 	}
+ 	else
+ 	{

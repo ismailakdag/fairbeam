@@ -263,7 +263,7 @@ def compare(pec, copper):
                 point_limits=limits, point_checks=point_checks, qualified=False)
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("prepare", "run"):
@@ -282,6 +282,9 @@ def main():
     compare_cmd.add_argument("--pec", type=Path, required=True)
     compare_cmd.add_argument("--bulk", type=Path, required=True)
     args = parser.parse_args()
+    if supervise and args.command == "run":
+        from tests.fixture_deadline import launch
+        return launch("tests.rectangular_bulk_copper_fixture")
     if args.command == "compare":
         print(json.dumps(compare(args.pec, args.bulk), indent=2, allow_nan=False))
         return
@@ -295,4 +298,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(supervise=True)

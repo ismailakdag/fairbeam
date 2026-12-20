@@ -311,7 +311,7 @@ def summarize(records, missing, levels):
                 qualified=qualified, limits=f.LIMITS)
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "run", "evaluate", "compare"))
     parser.add_argument("--out", type=Path, required=True)
@@ -323,6 +323,9 @@ def main():
     parser.add_argument("--legacy-edges", action="store_true")
     parser.add_argument("--engine", choices=("cpu", "gpu"), default="gpu")
     args = parser.parse_args()
+    if supervise and args.action == "run":
+        from tests.fixture_deadline import launch
+        return launch("tests.shunt_stub_twoport_fixture")
     params = (args.mesh, args.kind, args.port, args.expanded, args.legacy_edges)
     path = case_path(args.out.resolve(), *params)
     if args.action == "prepare":
@@ -338,4 +341,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(supervise=True)
