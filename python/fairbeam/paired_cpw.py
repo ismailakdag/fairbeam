@@ -266,7 +266,11 @@ def _run_exterior(sim, output, *, axis, profile, plans, mode_bank, timestep_s, s
         raise ValueError("Set the declared lower boundary to integer -1 for the native exterior port")
     paired = plans is not None
     inputs = (profile, *plans, mode_bank) if paired else (profile, mode_bank)
-    paths = [Path(p).resolve(strict=True) for p in inputs]
+    # Another native run can temporarily change the process working directory.
+    # Resolve the complete group together before reading or creating anything.
+    with _NATIVE_RUN_LOCK:
+        paths = [Path(p).resolve(strict=True) for p in inputs]
+        output = Path(output).resolve()
     if any(not p.is_file() for p in paths):
         raise ValueError("Supply regular files for the exterior port inputs")
     rows = _paired_rows(*paths[1:3], normal) if paired else None
@@ -279,7 +283,6 @@ def _run_exterior(sim, output, *, axis, profile, plans, mode_bank, timestep_s, s
     digest = _native_digest(native_sha256, holes=not paired)
     input_hashes = {str(path): _digest(path) for path in paths}
 
-    output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     frequencies = output / "frequencies.csv"
     np.savetxt(frequencies, f, comments="", header="frequency_hz", fmt="%.17g")

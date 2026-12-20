@@ -1,5 +1,4 @@
 """Exercise the opt-in CLI boundaries without starting a field solve."""
-import os
 import subprocess
 import sys
 import unittest
@@ -28,18 +27,16 @@ class AcquisitionTests(unittest.TestCase):
                 ("win32", None, True, "0"), ("win32", "1", True, "1"),
                 ("win32", None, False, None), ("linux", None, True, None)):
             with self.subTest(platform=platform, override=override, split=split), \
-                    patch.dict(os.environ), patch.object(sys, "platform", platform), \
+                    patch.object(runner, "os") as worker_os, patch.object(sys, "platform", platform), \
                     patch.object(runner, "popen_group") as spawn, patch.object(runner, "release_group") as release:
-                os.environ.pop(runner.CUDA_STEP, None)
-                if override:
-                    os.environ[runner.CUDA_STEP] = override
+                worker_os.environ = {runner.CUDA_STEP: override} if override else {}
                 spawn.return_value.wait.return_value = 7
                 with self.assertRaises(SystemExit) as error:
                     runner.launch("tests.lmatch_single_edge_fixture", split_cuda=split)
                 self.assertEqual(error.exception.code, 7)
                 spawn.assert_called_once()
                 self.assertEqual(spawn.call_args.kwargs["env"].get(runner.CUDA_STEP), expected)
-                self.assertEqual(os.environ.get(runner.CUDA_STEP), override)
+                self.assertEqual(worker_os.environ.get(runner.CUDA_STEP), override)
                 release.assert_called_once_with(spawn.return_value)
 
     def test_suspend_terminates_only_owned_group(self):

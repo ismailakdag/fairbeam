@@ -19,6 +19,21 @@ class PairedCPWTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.directory = Path(scratch.name)
 
+    def test_relative_paths_resolve_under_native_lock(self):
+        sim = Simulation(2e9, 6e9, boundaries=("PML_8", "PML_8", -1, "PML_8", "PML_8", "PML_8"))
+        with patch("fairbeam.simulation._NATIVE_RUN_LOCK") as lock, \
+                patch("fairbeam.paired_cpw.Path") as path:
+            def resolve(*args, **kwargs):
+                lock.__enter__.assert_called_once()
+                lock.__exit__.assert_not_called()
+                return self.directory
+            path.return_value.resolve.side_effect = resolve
+            with self.assertRaisesRegex(ValueError, "regular files"):
+                sim.run_paired_cpw("out", axis="y", profile="profile", electric_plan="E",
+                                   magnetic_plan="H", mode_bank="bank", timestep_s=1e-14,
+                                   steps=1, native_sha256="0" * 64)
+            self.assertEqual(path.return_value.resolve.call_count, 5)
+
     def test_requires_reciprocal_pairs(self):
         electric = self.directory / "electric.txt"
         magnetic = self.directory / "magnetic.txt"
