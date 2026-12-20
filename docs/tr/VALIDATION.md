@@ -781,8 +781,11 @@ hedef, ardışık ağ ve bağımsız sınır ölçütlerini sağlar. Düz hat ay
 kontrolünü, sürekli geçişler de iki profil inceltme kontrolünü geçer. Çoğaltma
 komutları kayıtta yer alır.
 
-5.1'deki toplu elemanlı uyumlama, 5.2'deki yüklü paralel saplama ve 5.4'teki çift
-saplamalı uyumlama için duruş veya sayısal ölçütler henüz sağlanmadı. Kesin
+5.1'de her elemanı tek bir Yee kenarıyla temsil eden kompakt L devresi örneklenen
+devre sınırlarını sağlar. 5.2'deki yüklü kısa devreli T bağlantısı yalnızca 2 GHz
+tasarım noktasında değerlendirilmiştir. Bu sonuçlar diğer geometrilere genellenemez.
+Birleşik CUDA adımındaki aralıklı hata [#476](https://github.com/ismailakdag/fairbeam/issues/476)
+kaydında izleniyor. 5.4'teki çift saplama en ince ağda duruş ölçütünü sağlamadı. Kesin
 Chebyshev/Klopfenstein dalgalanma sınırı, gerçek PCB yerleşimleri ve Designer'daki
 genel ölçümler kabul edilen kapsamların dışındadır.
 
@@ -810,7 +813,8 @@ değerleri, ölçülen frekanslarda dağıtılmış hat referanslarıyla uyuşur
 levha kayıplı modelinde frekans ve Q, ortak gözlem aralığındaki sınırları
 sağlar. Daha uzun azimut kaydı, kendi son penceresinde artık sınırını aşar.
 
-Açık dielektrik rezonatör Q'su, hacimsel bakır boşluk sönümü, gerçek
+6.5'te açık dielektrik rezonatörün kutup Q karşılaştırması sabit profilli Kartezyen
+ağlarla ve ölçülen iki kayıp durumuyla sınırlıdır. Hacimsel bakır boşluk sönümü, gerçek
 kuplaj boşlukları ve ölçülmemiş harici/radyasyon Q payları kapsam dışında kalır.
 Örnek 6.7/6.8 yalnız hesap içerir. Kayıt fikstür PR'larını ve çoğaltma
 komutlarını bağlar; galeri modeli, üretilmiş paket veya kitap içeriği eklemez.

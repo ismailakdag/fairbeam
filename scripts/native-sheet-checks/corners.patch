@@ -1,0 +1,105 @@
+diff --git a/FDTD/extensions/experimental_sheet_corner.h b/FDTD/extensions/experimental_sheet_corner.h
+new file mode 100644
+index 0000000..f55cb6f
+--- /dev/null
++++ b/FDTD/extensions/experimental_sheet_corner.h
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <vector>
++#include "ContinuousStructure.h"
++
++// Only two perpendicular, full-cell Cartesian sheet faces can share this edge.
++// The selected face alone is insufficient on a nonuniform grid.
++template<class Grid>
++static double SheetCornerWidth(Grid* grid, int n, const unsigned int pos[3],
++                              const double coord[3], CSPrimitives* selected,
++                              const std::vector<CSPrimitives*>& primitives)
++{
++	if (grid->GetGeometryCSX()->GetCoordInputType()!=CARTESIAN)
++		return 0;
++	double width[3] = {};
++	bool seen = false;
++	for (auto* face : primitives)
++	{
++		if (face->GetPriority()!=selected->GetPriority() || !face->IsInside(coord))
++			continue;
++		if (face->GetProperty()!=selected->GetProperty() || face->GetType()!=CSPrimitives::BOX ||
++		    face->HasTransform() || face->GetDimension()!=2 || face->GetCoordInputType()!=CARTESIAN ||
++		    face->GetCoordinateSystem()==CYLINDRICAL || face->GetBoundBoxCoordSystem()!=CARTESIAN)
++			return 0;
++		double b[6];
++		if (!face->GetBoundBox(b) || b[2*n]>grid->GetDiscLine(n,pos[n]) ||
++		    b[2*n+1]<grid->GetDiscLine(n,pos[n]+1))
++			return 0;
++		const int a = (n+1)%3, c = (n+2)%3;
++		const int t = b[2*a]==b[2*a+1] ? c : a;
++		const int normal = t==a ? c : a;
++		if (width[t]!=0 || b[2*normal]!=coord[normal] || b[2*normal+1]!=coord[normal])
++			return 0;
++		unsigned int start[] = {pos[0], pos[1], pos[2]};
++		if (coord[t]==b[2*t+1] && start[t]>0)
++			--start[t];
++		else if (coord[t]!=b[2*t])
++			return 0;
++		if (b[2*t]>grid->GetDiscLine(t,start[t]) || b[2*t+1]<grid->GetDiscLine(t,start[t]+1))
++			return 0;
++		width[t] = 0.5*grid->GetEdgeLength(t,start);
++		seen |= face==selected;
++	}
++	const int a = (n+1)%3, c = (n+2)%3;
++	return seen && width[a]>0 && width[c]>0 ? width[a]+width[c] : 0;
++}
+diff --git a/FDTD/extensions/operator_ext_conductingsheet.cpp b/FDTD/extensions/operator_ext_conductingsheet.cpp
+index b8c1577..8e41f31 100644
+--- a/FDTD/extensions/operator_ext_conductingsheet.cpp
++++ b/FDTD/extensions/operator_ext_conductingsheet.cpp
+@@ -22,6 +22,11 @@
+ 
+ #include "CSPropConductingSheet.h"
+ 
++#ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
++#include <map>
++#include "experimental_sheet_corner.h"
++#endif
++
+ using std::cerr;
+ using std::endl;
+ 
+@@ -49,6 +54,9 @@ bool Operator_Ext_ConductingSheet::BuildExtension()
+ 
+ 	m_Order = 0;
+ 	std::vector<unsigned int> v_pos[3];
++#ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
++	std::map<std::pair<size_t,int>,double> corners;
++#endif
+ 	ArrayLib::ArrayNIJK<int8_t> tanDir("tanDir", numLines);
+ 	ArrayLib::ArrayNIJK<float> Conductivity("Conductivity", numLines);
+ 	ArrayLib::ArrayNIJK<float> Thickness("Thickness", numLines);
+@@ -130,6 +138,11 @@ bool Operator_Ext_ConductingSheet::BuildExtension()
+ 						}
+ 
+ 						cs_sheet->GetBoundBox(box);
++#ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
++						const double width = SheetCornerWidth(m_Op,n,pos,coord,cs_sheet,vPrims);
++						if (width>0)
++							corners[std::make_pair(v_pos[0].size(),n)] = width;
++#endif
+ 						if (box[2*nP]!=box[2*nP+1])
+ 							tanDir(n, pos[0], pos[1], pos[2]) = nP;
+ 						if (box[2*nPP]!=box[2*nPP+1])
+@@ -236,6 +249,14 @@ bool Operator_Ext_ConductingSheet::BuildExtension()
+ 				if (tanDir(t_dir, tpos[0], tpos[1], tpos[2])<0)
+ 					factor = 2;
+ 
++#ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
++				auto corner = corners.find(std::make_pair(i,n));
++				if (corner!=corners.end())
++				{
++					wtl = m_Op->GetEdgeLength(n,pos)/corner->second;
++					factor = 1;
++				}
++#endif
+ 				L1 = l1[optParaPos]/G0/w0*factor;
+ 				L2 = l2[optParaPos]/G0/w0*factor;
+ 				R1 = r1[optParaPos]/G0*factor;
