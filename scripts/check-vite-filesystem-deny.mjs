@@ -23,7 +23,11 @@ const result = { version, host: '127.0.0.1', fixture: 'synthetic-only', cases: [
 const started = performance.now();
 let server;
 let error;
+const originalCwd = process.cwd();
 try {
+  // Vite resolves raw /@fs/ requests from the current drive on Windows.
+  // Keep this standalone server on the synthetic fixture's drive.
+  if (process.platform === 'win32') process.chdir(root);
   server = await createServer({
     configFile: false, envFile: false, root, publicDir: false,
     cacheDir: join(evidence, 'vite-cache'), logLevel: 'warn',
@@ -37,15 +41,19 @@ try {
   assert.equal(address.address, '127.0.0.1');
   result.port = address.port;
   const base = `http://127.0.0.1:${address.port}`;
-  for (const suffix of ['', '?raw']) {
-    const response = await fetch(`${base}/allowed.txt${suffix}`, { signal: AbortSignal.timeout(5000) });
-    const body = await response.text();
-    result.cases.push({ kind: 'positive-control', request: `/allowed.txt${suffix}`, status: response.status, hasExpectedContent: body.includes(allowedMarker) });
-    assert.equal(response.status, 200);
-    assert.ok(body.includes(allowedMarker));
+  const routes = (filename) => [`/${filename}`, `/@fs/${root.replaceAll('\\', '/')}/${filename}`];
+  for (const route of routes('allowed.txt')) {
+    for (const suffix of ['', '?raw']) {
+      const request = route + suffix;
+      const response = await fetch(base + request, { signal: AbortSignal.timeout(5000) });
+      const body = await response.text();
+      result.cases.push({ kind: 'positive-control', request, status: response.status, hasExpectedContent: body.includes(allowedMarker) });
+      assert.equal(response.status, 200);
+      assert.ok(body.includes(allowedMarker));
+    }
   }
   for (const filename of ['.env', 'synthetic.crt']) {
-    for (const route of [`/${filename}`, `/@fs/${root.replaceAll('\\', '/')}/${filename}`]) {
+    for (const route of routes(filename)) {
       for (const query of ['', '?raw', '?import&raw', '?import&url&inline']) {
         const response = await fetch(`${base}${route}${query}`, { signal: AbortSignal.timeout(5000) });
         const body = await response.text();
@@ -70,6 +78,7 @@ try {
     result.status = 'failed';
     result.closeError = `${caught.name}: ${caught.message}`;
   }
+  if (process.platform === 'win32') process.chdir(originalCwd);
   result.elapsedSeconds = (performance.now() - started) / 1000;
   result.endedUtc = new Date().toISOString();
   await writeFile(join(evidence, 'filesystem-deny-result.json'), `${JSON.stringify(result, null, 2)}\n`, { flag: 'wx' });
