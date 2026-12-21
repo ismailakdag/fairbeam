@@ -1,0 +1,302 @@
+diff --git a/FDTD/extensions/operator_ext_conductingsheet.cpp b/FDTD/extensions/operator_ext_conductingsheet.cpp
+--- a/FDTD/extensions/operator_ext_conductingsheet.cpp
++++ b/FDTD/extensions/operator_ext_conductingsheet.cpp
+@@ -26,6 +26,9 @@
+ #include <map>
+ #include "experimental_sheet_corner.h"
+ #endif
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++#include "experimental_complex_sheet.h"
++#endif
+ 
+ using std::cerr;
+ using std::endl;
+@@ -54,6 +57,14 @@
+ 
+ 	m_Order = 0;
+ 	std::vector<unsigned int> v_pos[3];
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++	// The first experiment is limited to nondispersive Cartesian geometry.
++	// Cylindrical and dispersive configurations retain the legacy stamp.
++	const bool complexGeometry = m_Op->GetGeometryCSX()->GetCoordInputType()==CARTESIAN
++		&& m_Op->GetGeometryCSX()->GetPropertyByType(CSProperties::DISPERSIVEMATERIAL).empty();
++	int complexOrder = 2;
++	size_t complexEdges = 0, legacyEdges = 0;
++#endif
+ #ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
+ 	std::map<std::pair<size_t,int>,double> corners;
+ #endif
+@@ -136,6 +147,17 @@
+ 							++m_Op->m_Nr_PEC[n];
+ 							continue;
+ 						}
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++						if (complexGeometry)
++						{
++							const double sigma = Conductivity(n,pos[0],pos[1],pos[2]);
++							const double d = Thickness(n,pos[0],pos[1],pos[2]);
++							const double omega0 = 8./(MUE0*sigma*d*d);
++							const SheetComplexModel model = SelectComplexSheetModel(2.*PI*m_f_max/omega0);
++							if (model.count>complexOrder)
++								complexOrder = model.count;
++						}
++#endif
+ 
+ 						cs_sheet->GetBoundBox(box);
+ #ifdef OPENEMS_EXPERIMENTAL_SHEET_CORNERS
+@@ -163,45 +185,35 @@
+ 	if (numCS==0)
+ 		return false;
+ 
+-	m_LM_Count.push_back(numCS);
+-	m_LM_Count.push_back(numCS);
+-
+-	m_Order	= 2;
++	m_Order = 2;
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++	m_Order = complexOrder;
++#endif
+ 	m_volt_ADE_On = new bool[m_Order];
+-	m_volt_ADE_On[0] = m_volt_ADE_On[1]=true;
+ 	m_curr_ADE_On = new bool[m_Order];
+-	m_curr_ADE_On[0] = m_curr_ADE_On[1]=false;
+-
+ 	m_volt_Lor_ADE_On = new bool[m_Order];
+-	m_volt_Lor_ADE_On[0] = m_volt_Lor_ADE_On[1]=false;
+ 	m_curr_Lor_ADE_On = new bool[m_Order];
+-	m_curr_Lor_ADE_On[0] = m_curr_Lor_ADE_On[1]=false;
+-
+ 	m_LM_pos = new unsigned int**[m_Order];
+-	m_LM_pos[0] = new unsigned int*[3];
+-	m_LM_pos[1] = new unsigned int*[3];
+-
+ 	v_int_ADE = new FDTD_FLOAT**[m_Order];
+ 	v_ext_ADE = new FDTD_FLOAT**[m_Order];
+-
+-	v_int_ADE[0] = new FDTD_FLOAT*[3];
+-	v_ext_ADE[0] = new FDTD_FLOAT*[3];
+-	v_int_ADE[1] = new FDTD_FLOAT*[3];
+-	v_ext_ADE[1] = new FDTD_FLOAT*[3];
+-
+-	for (int n=0; n<3; ++n)
++	for (int o=0; o<m_Order; ++o)
+ 	{
+-		m_LM_pos[0][n] = new unsigned int[numCS];
+-		m_LM_pos[1][n] = new unsigned int[numCS];
+-		for (unsigned int i=0; i<numCS; ++i)
++		m_LM_Count.push_back(numCS);
++		m_volt_ADE_On[o] = true;
++		m_curr_ADE_On[o] = false;
++		m_volt_Lor_ADE_On[o] = false;
++		m_curr_Lor_ADE_On[o] = false;
++		m_LM_pos[o] = new unsigned int*[3];
++		v_int_ADE[o] = new FDTD_FLOAT*[3];
++		v_ext_ADE[o] = new FDTD_FLOAT*[3];
++		for (int n=0; n<3; ++n)
+ 		{
+-			m_LM_pos[0][n][i] = v_pos[n].at(i);
+-			m_LM_pos[1][n][i] = v_pos[n].at(i);
++			m_LM_pos[o][n] = new unsigned int[numCS];
++			for (unsigned int i=0; i<numCS; ++i)
++				m_LM_pos[o][n][i] = v_pos[n].at(i);
++			v_int_ADE[o][n] = new FDTD_FLOAT[numCS];
++			v_ext_ADE[o][n] = new FDTD_FLOAT[numCS];
+ 		}
+-		v_int_ADE[0][n]  = new FDTD_FLOAT[numCS];
+-		v_int_ADE[1][n]  = new FDTD_FLOAT[numCS];
+-		v_ext_ADE[0][n]  = new FDTD_FLOAT[numCS];
+-		v_ext_ADE[1][n]  = new FDTD_FLOAT[numCS];
+ 	}
+ 
+ 	unsigned int index;
+@@ -235,10 +247,11 @@
+ 				cerr << " --> max f: " << m_f_max << "Hz,  Conductivity: " << Conductivity(n, pos[0], pos[1], pos[2]) << "S/m, Thickness " << Thickness(n, pos[0], pos[1], pos[2])*1e6 << "um" << endl;
+ 				optParaPos = numOptPara-1;
+ 			}
+-			v_int_ADE[0][n][i]=0;
+-			v_ext_ADE[0][n][i]=0;
+-			v_int_ADE[1][n][i]=0;
+-			v_ext_ADE[1][n][i]=0;
++			for (int o=0; o<m_Order; ++o)
++			{
++				v_int_ADE[o][n][i]=0;
++				v_ext_ADE[o][n][i]=0;
++			}
+ 			if (t_dir>=0)
+ 			{
+ 				wtl = m_Op->GetEdgeLength(n,pos)/m_Op->GetNodeWidth(t_dir,pos);
+@@ -257,6 +270,43 @@
+ 					factor = 1;
+ 				}
+ #endif
++
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++				if (complexGeometry && m_Op->GetYeeCoords(n,pos,coord,false)
++				    && !m_Op->GetGeometryCSX()->GetPropertyByCoordPriority(coord,CSProperties::LUMPED_ELEMENT,false))
++				{
++					const double sigma = Conductivity(n,pos[0],pos[1],pos[2]);
++					const double d = Thickness(n,pos[0],pos[1],pos[2]);
++					const double sheetG = sigma*d;
++					const double omega0 = 8./(MUE0*sheetG*d);
++					const SheetComplexModel model = SelectComplexSheetModel(2.*PI*m_f_max/omega0);
++					const float backgroundC = m_Op->EC_C[n][index];
++					const float backgroundG = m_Op->EC_G[n][index];
++					SheetComplexStamp stamp;
++					if (model.count<=m_Order && MakeComplexSheetStamp(model,dT,sheetG,omega0,
++					        static_cast<double>(wtl)*factor,backgroundC,backgroundG,stamp))
++					{
++						m_Op->EC_C[n][index] = stamp.capacitance;
++						m_Op->EC_G[n][index] = stamp.conductance;
++						m_Op->Calc_ECOperatorPos(n,pos);
++						if (m_Op->GetVI(n,pos[0],pos[1],pos[2])==stamp.vi
++						    && m_Op->GetVV(n,pos[0],pos[1],pos[2])==stamp.vv)
++						{
++							for (int o=0; o<model.count; ++o)
++							{
++								v_int_ADE[o][n][i] = stamp.internal[o];
++								v_ext_ADE[o][n][i] = stamp.external[o];
++							}
++							++complexEdges;
++							continue;
++						}
++						// Fall through to the unchanged two-branch implementation.
++						m_Op->EC_C[n][index] = backgroundC;
++						m_Op->EC_G[n][index] = backgroundG;
++					}
++				}
++				++legacyEdges;
++#endif
+ 				L1 = l1[optParaPos]/G0/w0*factor;
+ 				L2 = l2[optParaPos]/G0/w0*factor;
+ 				R1 = r1[optParaPos]/G0*factor;
+@@ -283,5 +333,9 @@
+ 			}
+ 		}
+ 	}
++#ifdef OPENEMS_EXPERIMENTAL_COMPLEX_SHEET
++	std::cout << "Experimental complex sheet impedance: " << complexEdges
++	          << " modal edges, " << legacyEdges << " legacy edges, order " << m_Order << endl;
++#endif
+ 	return true;
+ }
+diff --git a/FDTD/extensions/experimental_complex_sheet.h b/FDTD/extensions/experimental_complex_sheet.h
+new file mode 100644
+--- /dev/null
++++ b/FDTD/extensions/experimental_complex_sheet.h
+@@ -0,0 +1,116 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++#include <cmath>
++
++// Positive RL quadrature of tanh(sqrt(2*s))/sqrt(2*s). The exact modes have
++// weight = tau = 8/(pi*pi*(2*k+1)^2). Preserve the first one or three modes;
++// approximate the positive tail measure by matching twelve power moments.
++struct SheetComplexMode
++{
++	double weight;
++	double tau;
++};
++
++struct SheetComplexModel
++{
++	const SheetComplexMode* modes;
++	int count;
++};
++
++static const SheetComplexMode sheetComplexSeven[] = {
++	{0.8105694691387022, 0.8105694691387022},
++	{0.018857245212508644, 0.00044559464082101637},
++	{0.017070148813264532, 0.0037635280080411866},
++	{0.014181877392678604, 0.0092095979293437321},
++	{0.016834567024820002, 0.016507549783290457},
++	{0.032423418064690734, 0.032422721919487398},
++	{0.090063274353335304, 0.090063274348390412},
++};
++
++static const SheetComplexMode sheetComplexNine[] = {
++	{0.8105694691387022, 0.8105694691387022},
++	{0.090063274348744685, 0.090063274348744685},
++	{0.03242277876554809, 0.03242277876554809},
++	{0.011928024680898999, 0.00017762963068029591},
++	{0.011073613813011821, 0.0015236790552395863},
++	{0.0094021458849110392, 0.003832930606925457},
++	{0.0079459267060345649, 0.0065365831862733677},
++	{0.010052472922807618, 0.010003267418426085},
++	{0.016542293739341012, 0.016542230438550059},
++};
++
++static SheetComplexModel SelectComplexSheetModel(double normalizedStop)
++{
++	if (!std::isfinite(normalizedStop) || normalizedStop <= 0. || normalizedStop > 768.8671875)
++		return {nullptr, 0};
++	if (normalizedStop <= 341.71875)
++		return {sheetComplexSeven, 7};
++	return {sheetComplexNine, 9};
++}
++
++struct SheetComplexStamp
++{
++	float capacitance;
++	float conductance;
++	float vv;
++	float vi;
++	float internal[9];
++	float external[9];
++};
++
++// Keep the existing electric capacitance and G. A sufficient passive bound
++// for the extra RL currents is C >= C_background + dt^2*sum(1/L)/4.
++// Compute L for the *rounded* midpoint recurrence, then verify the bound
++// using the actually representable VV, VI and ADE coefficients.
++static bool MakeComplexSheetStamp(const SheetComplexModel& model, double dt,
++                                  double sheetG, double omega0, double lengthWidth,
++                                  float backgroundC, float backgroundG,
++                                  SheetComplexStamp& stamp)
++{
++	if (model.count <= 0 || model.count > 9 || !std::isfinite(dt) || dt <= 0.
++	    || !std::isfinite(sheetG) || sheetG <= 0. || !std::isfinite(omega0) || omega0 <= 0.
++	    || !std::isfinite(lengthWidth) || lengthWidth <= 0.
++	    || !std::isfinite(backgroundC) || backgroundC <= 0.
++	    || !std::isfinite(backgroundG) || backgroundG < 0.)
++		return false;
++	stamp = {};
++	double rate[9] = {};
++	double inverseL = 0.;
++	for (int o=0; o<model.count; ++o)
++	{
++		const double r = lengthWidth / (sheetG * model.modes[o].weight);
++		const double l = r * model.modes[o].tau / omega0;
++		const float a = static_cast<float>((2.*l-dt*r)/(2.*l+dt*r));
++		if (!std::isfinite(a) || a <= -1.f || a >= 1.f || !std::isfinite(r) || r <= 0.)
++			return false;
++		// With rounded a, preserve the target DC branch resistance exactly
++		// before the final external coefficient is stored in float.
++		rate[o] = (1.-a)/r;
++		inverseL += 2.*rate[o]/(dt*(1.+a));
++		stamp.internal[o] = a;
++	}
++	stamp.capacitance = static_cast<float>(backgroundC + 1.001*dt*dt*inverseL/4.);
++	stamp.conductance = backgroundG;
++	const double c = stamp.capacitance;
++	const double g = stamp.conductance;
++	if (!std::isfinite(c) || c <= 0.)
++		return false;
++	// Match Operator::Calc_ECOperatorPos's arithmetic and float storage.
++	stamp.vv = static_cast<float>((1.-dt*g/2./c)/(1.+dt*g/2./c));
++	stamp.vi = static_cast<float>((dt/c)/(1.+dt*g/2./c));
++	if (!std::isfinite(stamp.vv) || stamp.vv <= -1.f || stamp.vv > 1.f
++	    || !std::isfinite(stamp.vi) || stamp.vi <= 0.f)
++		return false;
++	inverseL = 0.;
++	for (int o=0; o<model.count; ++o)
++	{
++		stamp.external[o] = static_cast<float>(rate[o]*stamp.vi);
++		if (!std::isfinite(stamp.external[o]) || stamp.external[o] <= 0.f)
++			return false;
++		const double storedRate = static_cast<double>(stamp.external[o])/stamp.vi;
++		inverseL += 2.*storedRate/(dt*(1.+stamp.internal[o]));
++	}
++	const double storedC = dt*(1.+stamp.vv)/(2.*stamp.vi);
++	return std::isfinite(storedC) && storedC > backgroundC + dt*dt*inverseL/4.;
++}
