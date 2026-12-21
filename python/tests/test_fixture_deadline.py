@@ -51,3 +51,16 @@ class AcquisitionTests(unittest.TestCase):
                 runner.launch("tests.shunt_stub_twoport_fixture")
             stop.assert_called_once_with(proc.pid, grace=0, job=proc.win_job)
             release.assert_called_once_with(proc)
+
+    def test_explicit_acquisition_deadline(self):
+        with patch.object(runner, "popen_group") as spawn, patch.object(runner, "time") as clock, \
+                patch.object(runner, "terminate_group") as stop, patch.object(runner, "release_group") as release:
+            proc = spawn.return_value
+            proc.poll.return_value = None
+            proc.wait.side_effect = [subprocess.TimeoutExpired("fixture", 1), 1]
+            clock.monotonic.return_value = 0
+            clock.time.side_effect = [0, 1, 11]
+            with self.assertRaisesRegex(TimeoutError, "10-second"):
+                runner.launch("tests.double_stub_absorber_fixture", case_seconds=10)
+            stop.assert_called_once_with(proc.pid, grace=0, job=proc.win_job)
+            release.assert_called_once_with(proc)
