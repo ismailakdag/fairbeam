@@ -1,4 +1,5 @@
 """One bounded native acquisition per CLI invocation, including setup and suspend."""
+import math
 import os
 import subprocess
 import sys
@@ -10,7 +11,10 @@ CASE_SECONDS = 1800
 CUDA_STEP = "OPENEMS_CUDA_FUSED_STEP"
 
 
-def launch(module, *, split_cuda=False):
+def launch(module, *, split_cuda=False, case_seconds=None):
+    deadline = CASE_SECONDS if case_seconds is None else float(case_seconds)
+    if not math.isfinite(deadline) or not 0 < deadline <= CASE_SECONDS:
+        raise ValueError(f"Acquisition deadline must be positive and at most {CASE_SECONDS} seconds")
     # Import main without re-entering the CLI wrapper. Keep the caller's cwd
     # so relative output paths resolve exactly as they did in the parent.
     env = os.environ.copy()
@@ -24,7 +28,7 @@ def launch(module, *, split_cuda=False):
     start, wall = time.monotonic(), time.time()
 
     def remaining():
-        return CASE_SECONDS - max(time.monotonic() - start, time.time() - wall)
+        return deadline - max(time.monotonic() - start, time.time() - wall)
 
     proc = popen_group(command, env=env)
     try:
@@ -38,7 +42,8 @@ def launch(module, *, split_cuda=False):
             if remaining() >= 0:
                 return
             break
-        raise TimeoutError("30-minute acquisition deadline including suspend")
+        label = "30-minute" if deadline == CASE_SECONDS else f"{deadline:g}-second"
+        raise TimeoutError(f"{label} acquisition deadline including suspend")
     finally:
         try:
             if proc.poll() is None:

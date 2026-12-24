@@ -231,6 +231,93 @@ Earlier cohorts are retained separately. A 32-slice exponential profile missed t
 - The double-stub match in 5.4 (p. 243) remains outside qualification. Extending the original open ends by half a strip width reduced the peak complex S error from 0.913043 to 0.137941 in the first paired n4 control. Eigenvalue-ratio calibration subsequently reduced the through spread from 0.005363 to 0.000007837 on the same spectra. Separately excited local tee networks, cascaded with the measured inverse through, reproduce the full network within 0.009118200 while the original full network differs from the fixed ideal reference by 0.137557641. At a quarter-size cross section, corrected-tip n4/n6 target errors are 0.061085310 and 0.061252183. Their S mesh change is 0.001382220, with all four n6 sources reaching the 60 ns cap. A separately measured edge-only n4 realization yields complex S/Γ target errors 0.020154659/0.031471645, relative complex Z error 4.447980%, and 2 GHz Zin 47.852064 + j0.484475 Ω. All four edge-only n4 sources reach −90 dB naturally. One fixed-exterior n6 through source uses 2,383,281 native cells and a 40.121525 fs step, reaching the 60 ns cap at −88.33 dB in both CUDA stepping modes. All 47,068 stored rows from the 28 probes and the corresponding Fourier spectra are identical between the two controls. A separate 60.182288 fs clock on the same eight-cell-PML geometry reaches the 60 ns cap at −88.70 dB. Subdividing the same physical 24 mm absorber into sixteen 1.5 mm cells on five open faces gives a natural −90 dB stop with the identical interior and clock. All four n6 edge-only sources then stop naturally between 31.704390 and 37.131268 ns on the 3,323,385-cell grid. The complete n6 device gives complex S/Γ target errors 0.020021309/0.030611786, relative complex Z error 4.319180%, and 2 GHz Zin 47.902738 + j0.426554 Ω. The original PML_8 n4 to PML_16 n6 S/Γ differences are 0.001411372/0.000987618, including the absorber discretization change. With the same sixteen-cell absorber, the double-stub maximum complex S/Γ mesh differences are 0.001399828/0.000985651 (n4 to n6) and 0.001042656/0.001073267 (n6 to n8). The independent equal-clock expanded n6 enclosure gives 0.000317185/0.000220806. Both mesh comparisons and the enclosure comparison meet their numerical limits. The n8 device has complex S/Γ target errors of 0.019518556/0.030476017, relative complex Z error of 4.321732%, and 2 GHz Zin of 47.910045 + j0.469830 Ω. All four n8 sources reach the 60 ns cap at −87.04, −87.14, −87.87, and −87.51 dB on the 4,200,378-cell grid with a 45.136716 fs step. Twelve of sixteen sources stop naturally. Both qualification flags remain false because the n8 native energy criterion is unmet. See [PR #63](https://github.com/ismailakdag/fairbeam/pull/63), [PR #450](https://github.com/ismailakdag/fairbeam/pull/450) and [PR #478](https://github.com/ismailakdag/fairbeam/pull/478).
 - 5.7 and 5.8: strict design-ripple compliance, practical launches, PCB geometry, conductor/dielectric loss and arbitrary Designer measurements are outside the accepted scopes.
 
+### 5.4 extended-duration control
+
+The first n8 through excitation was repeated with the same finite geometry,
+4,200,378 cells, sixteen 1.5 mm absorber cells on each open face, 45.136715661 fs
+clock, and −90 dB energy criterion. Only the time cap changed. Four solver
+threads and the managed CUDA runtime were used for both records.
+
+| Time cap / ns | Native steps | Native seconds | Final energy / dB | Natural stop |
+| ---: | ---: | ---: | ---: | --- |
+| 60 | 1,329,295 | 2,038.677 | −87.04 | No |
+| 360 | 7,975,769 | 12,347.701 | −89.31 | No |
+
+All 28 numeric voltage and current probe arrays from the earlier acquisition
+are exact prefixes of the extended record. The maximum complex local
+reflection change between the full records is 0.0000706494. The maximum
+forward-through change is 0.0000807414. These single-source comparisons use
+both spatial plane pairs and 101 frequency samples over 1–3 GHz. The native
+energy criterion remains unmet, so the application remains outside
+qualification. The other three extended columns are conditional on a
+successful natural-stop witness.
+
+The opt-in absorber fixture uses the fixed physical absorber and the
+1.5-times clock from this cohort. Its `--cap-ns` and `--wall-seconds`
+options select the numerical time cap and outer wall deadline independently.
+The worker allows at most 1,800 seconds including setup and suspend. A shorter
+deadline can be requested. The original study at commit `38648c2844d88282ca8845d39e5914f1ba11ba77`
+allowed 3,600 seconds for the 60 ns controls and 21,600 seconds for the
+360 ns control. Those are historical budgets. A present-day run may time
+out before reaching the recorded horizon. Exclude incomplete records.
+Use the matching source revision for replay of archived records. Currents
+are measured along +x, so comparisons driven at port 2 reverse the reference
+axis and the current sign. The recorded comparisons below use port 1.
+Use a fresh external output directory and the same runtime for both source
+records. Run serially from `python/`.
+
+```powershell
+$previousFusion = $env:OPENEMS_CUDA_FUSED_STEP
+try {
+    $env:OPENEMS_CUDA_FUSED_STEP = '1'
+    python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
+        --out C:/Temp/pozar-c5/absorber-60 --cap-ns 60
+    if ($LASTEXITCODE) { throw 'Incomplete baseline acquisition' }
+    python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
+        --out C:/Temp/pozar-c5/absorber-360 --cap-ns 360
+    if ($LASTEXITCODE) { throw 'Incomplete extended acquisition' }
+    python -m tests.double_stub_absorber_fixture compare-duration --mesh 8 --kind through --port 1 `
+        --earlier C:/Temp/pozar-c5/absorber-60 --earlier-cap-ns 60 `
+        --out C:/Temp/pozar-c5/absorber-360 --cap-ns 360
+} finally {
+    $env:OPENEMS_CUDA_FUSED_STEP = $previousFusion
+}
+```
+
+An independent discrete, axial TEM calculation motivates a localized grid
+control. Replacing the final six 3 mm exterior cells before each x-face
+absorber with 3, 2.8, 2.6, 2.4, 2.2, 2, 1.5 and 1.5 mm cells preserves
+the 18 mm transition length and the absorber itself. The normal-incidence
+model, with the actual clock and default grading, predicts a maximum
+reflection magnitude of −54.80 dB over 1–3.5 GHz compared with −52.91 dB
+for the original abrupt exterior step. Over the separate 4–30 GHz diagnostic
+band the values are −15.65 and −6.90 dB.
+
+The corresponding 4,236,050-cell native field model used the same 60 ns cap,
+clock, source and physical enclosure. It reached 1,329,295 steps in
+2,068.208 seconds with final energy −86.83 dB. The prior abrupt-transition
+control reached −87.04 dB at the same cap. Maximum complex local reflection
+and forward-through differences are 0.001570923 and 0.0000386843,
+respectively. The measured three-dimensional taper control retains the
+failed natural-stop gate. The `--axial-taper` option selects this geometry
+for a separate field acquisition.
+Run `python -m tests.double_stub_pml_reference` from `python/` to reproduce
+the discrete reflection calculation and its lossless PEC control.
+
+```powershell
+$previousFusion = $env:OPENEMS_CUDA_FUSED_STEP
+try {
+    $env:OPENEMS_CUDA_FUSED_STEP = '1'
+    python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
+        --out C:/Temp/pozar-c5/absorber-taper --axial-taper
+    if ($LASTEXITCODE) { throw 'Incomplete axial taper acquisition' }
+    python -m tests.double_stub_absorber_fixture compare-transition --mesh 8 --kind through --port 1 `
+        --earlier C:/Temp/pozar-c5/absorber-60 --out C:/Temp/pozar-c5/absorber-taper --axial-taper
+} finally {
+    $env:OPENEMS_CUDA_FUSED_STEP = $previousFusion
+}
+```
+
 ## Reproduction and provenance
 
 Check out each linked fixture PR until it is merged; these independent documentation changes do not depend on its code being present on main. Use a Fairbeam Python environment with bundled native bindings, and a fresh output directory outside Git. From python/, the matching study/analysis pairs are:
