@@ -116,18 +116,26 @@ def axes_from(path):
     return tuple(np.fromstring(grid.findtext(axis+"Lines"), sep=",") for axis in "XYZ")
 
 
-def directional(data, fixture, n):
+def directional(data, fixture, n, port):
     f = fixture.f
     beta = 2j*np.pi*f.FREQUENCIES/f.C0
     dx = fixture.geometry("thin-edge")[0]/n*1e-3
     voltage = data["v"][:, :, 1]
     current = data["i"].mean(axis=2)/np.cosh(beta*dx/2)
+    planes = np.asarray(f.PLANES)*1e-3
+    if port == 2:
+        # Probe currents always point along +x. Express both plane pairs
+        # in launch-to-receiver order with the axis pointing along -x.
+        voltage = voltage[::-1, ::-1]
+        current = -current[::-1, ::-1]
+        planes = -planes[::-1, ::-1]
+    elif port != 1:
+        raise ValueError("Expected source port 1 or 2")
     forward = (voltage+f.Z0*current)/(2*np.sqrt(f.Z0))
     backward = (voltage-f.Z0*current)/(2*np.sqrt(f.Z0))
     scale = np.max(abs(forward), axis=(0, 1))
     if np.any(scale <= 0) or np.min(abs(forward)/scale) < .001:
         raise ValueError("Weak directional denominator")
-    planes = np.asarray(f.PLANES)*1e-3
     through = forward[1]/forward[0]*np.exp(beta*(planes[1]-planes[0])[:, None])
     return backward/forward, through
 
@@ -136,7 +144,7 @@ def read_control(root, params, cap_ns, axial_taper):
     with configuration(cap_ns, axial_taper) as f:
         path = f.case_path(root, *params)
         row, data = f.read_source(path, *params)
-        gamma, through = directional(data, f, params[1])
+        gamma, through = directional(data, f, params[1], params[3])
     return path, row, gamma, through
 
 
@@ -185,6 +193,8 @@ def transition_comparison(earlier, later, params, cap_ns):
 
 
 def main(*, supervise=False):
+    from tests.fixture_deadline import CASE_SECONDS, launch
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "run", "evaluate", "compare",
                                            "compare-duration", "compare-transition"))
@@ -195,16 +205,18 @@ def main(*, supervise=False):
     parser.add_argument("--expanded", action="store_true")
     parser.add_argument("--engine", choices=("cpu", "gpu"), default="gpu")
     parser.add_argument("--cap-ns", type=positive, default=60.)
-    parser.add_argument("--wall-seconds", type=positive, default=1800.)
+    parser.add_argument("--wall-seconds", type=positive, default=CASE_SECONDS,
+                        help=f"Shorten the per-run deadline (maximum {CASE_SECONDS} seconds)")
     parser.add_argument("--axial-taper", action="store_true")
     parser.add_argument("--earlier", type=Path)
     parser.add_argument("--earlier-cap-ns", type=positive, default=60.)
     args = parser.parse_args()
+    if args.wall_seconds > CASE_SECONDS:
+        parser.error(f"--wall-seconds cannot exceed {CASE_SECONDS}")
     root = args.out.resolve()
     if root.is_relative_to(Path(__file__).resolve().parents[2]):
         parser.error("Keep the native field records outside the repository")
     if supervise and args.action == "run":
-        from tests.fixture_deadline import launch
         return launch("tests.double_stub_absorber_fixture", case_seconds=args.wall_seconds)
     params = ("thin-edge", args.mesh, args.kind, args.port, args.expanded)
     if args.action == "compare-duration":

@@ -129,7 +129,7 @@ def increments(root,n):
                                                          for name,data in values.items()})
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("prepare","acquire","increments"))
     parser.add_argument("--mesh",type=int,choices=MESHES,default=8)
@@ -142,9 +142,12 @@ def main():
     else:
         if not args.expected_sha256:
             parser.error("The isolated native build SHA-256 is required")
+        if supervise and args.action == "acquire":
+            from tests.fixture_deadline import launch
+            return launch("tests.sheet_impedance_line_fixture")
         result = acquire(args.out,args.mesh,args.kind,args.expected_sha256,args.action=="prepare")
     print(json.dumps(result,indent=2,allow_nan=False))
 
 
 if __name__=="__main__":
-    main()
+    main(supervise=True)

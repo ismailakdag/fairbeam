@@ -283,7 +283,7 @@ def parity(first, second):
     return dict(exact=exact, natural=ra["natural"] and rb["natural"], spectra_exact=spectra_equal, traces=traces)
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "run", "compare", "parity"))
     parser.add_argument("--out", type=Path, required=True)
@@ -298,6 +298,9 @@ def main():
     if args.action == "prepare":
         _, result = prepare(args.out, args.mesh, args.variant, args.profile)
     elif args.action == "run":
+        if supervise:
+            from tests.fixture_deadline import launch
+            return launch("tests.stripline_corner_fixture")
         result = acquire(args.out, args.mesh, args.variant, args.profile)
     elif args.action == "compare":
         result = compare(args.out, args.mesh)
@@ -313,9 +316,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "run":
-        from tests.fixture_deadline import launch
-        launch("tests.stripline_corner_fixture")
-    else:
-        main()
+    main(supervise=True)

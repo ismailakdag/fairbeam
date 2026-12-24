@@ -13,8 +13,8 @@ CUDA_STEP = "OPENEMS_CUDA_FUSED_STEP"
 
 def launch(module, *, split_cuda=False, case_seconds=None):
     deadline = CASE_SECONDS if case_seconds is None else float(case_seconds)
-    if not math.isfinite(deadline) or deadline <= 0:
-        raise ValueError("Acquisition deadline must be positive and finite")
+    if not math.isfinite(deadline) or not 0 < deadline <= CASE_SECONDS:
+        raise ValueError(f"Acquisition deadline must be positive and at most {CASE_SECONDS} seconds")
     # Import main without re-entering the CLI wrapper. Keep the caller's cwd
     # so relative output paths resolve exactly as they did in the parent.
     env = os.environ.copy()

@@ -254,7 +254,15 @@ successful natural-stop witness.
 
 The opt-in absorber fixture uses the fixed physical absorber and the
 1.5-times clock from this cohort. Its `--cap-ns` and `--wall-seconds`
-options explicitly select the numerical time cap and outer wall deadline.
+options select the numerical time cap and outer wall deadline independently.
+The worker allows at most 1,800 seconds including setup and suspend. A shorter
+deadline can be requested. The original study at commit `38648c2844d88282ca8845d39e5914f1ba11ba77`
+allowed 3,600 seconds for the 60 ns controls and 21,600 seconds for the
+360 ns control. Those are historical budgets. A present-day run may time
+out before reaching the recorded horizon. Exclude incomplete records.
+Use the matching source revision for replay of archived records. Currents
+are measured along +x, so comparisons driven at port 2 reverse the reference
+axis and the current sign. The recorded comparisons below use port 1.
 Use a fresh external output directory and the same runtime for both source
 records. Run serially from `python/`.
 
@@ -263,10 +271,10 @@ $previousFusion = $env:OPENEMS_CUDA_FUSED_STEP
 try {
     $env:OPENEMS_CUDA_FUSED_STEP = '1'
     python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
-        --out C:/Temp/pozar-c5/absorber-60 --cap-ns 60 --wall-seconds 3600
+        --out C:/Temp/pozar-c5/absorber-60 --cap-ns 60
     if ($LASTEXITCODE) { throw 'Incomplete baseline acquisition' }
     python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
-        --out C:/Temp/pozar-c5/absorber-360 --cap-ns 360 --wall-seconds 21600
+        --out C:/Temp/pozar-c5/absorber-360 --cap-ns 360
     if ($LASTEXITCODE) { throw 'Incomplete extended acquisition' }
     python -m tests.double_stub_absorber_fixture compare-duration --mesh 8 --kind through --port 1 `
         --earlier C:/Temp/pozar-c5/absorber-60 --earlier-cap-ns 60 `
@@ -301,7 +309,7 @@ $previousFusion = $env:OPENEMS_CUDA_FUSED_STEP
 try {
     $env:OPENEMS_CUDA_FUSED_STEP = '1'
     python -m tests.double_stub_absorber_fixture run --mesh 8 --kind through --port 1 `
-        --out C:/Temp/pozar-c5/absorber-taper --axial-taper --wall-seconds 3600
+        --out C:/Temp/pozar-c5/absorber-taper --axial-taper
     if ($LASTEXITCODE) { throw 'Incomplete axial taper acquisition' }
     python -m tests.double_stub_absorber_fixture compare-transition --mesh 8 --kind through --port 1 `
         --earlier C:/Temp/pozar-c5/absorber-60 --out C:/Temp/pozar-c5/absorber-taper --axial-taper

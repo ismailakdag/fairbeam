@@ -427,7 +427,7 @@ def compare_update(legacy,modal,source):
                 raw_time_convergence_complete=False)
 
 
-def main():
+def main(*, supervise=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("plan","acquire","compare","compare-update"))
     parser.add_argument("--case",choices=tuple(CASES),default="strip-wide")
@@ -447,6 +447,9 @@ def main():
     elif a.action=="acquire":
         if not a.out or not a.source or not a.expected_sha256:
             parser.error("acquire requires --out, --source and --expected-sha256")
+        if supervise:
+            from tests.fixture_deadline import launch
+            return launch("tests.sheet_impedance_fixture")
         result = acquire(a.out,a.case,a.profile,a.source,a.expected_sha256,a.end_db,a.cap_s,a.excitation)
     else:
         if not a.source or not a.legacy or not a.modal:
@@ -457,4 +460,4 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    main(supervise=True)

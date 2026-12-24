@@ -97,15 +97,54 @@ class AbsorberFixtureTest(unittest.TestCase):
             np.testing.assert_array_equal(original_axes[1], tapered_axes[1])
             np.testing.assert_array_equal(original_axes[2], tapered_axes[2])
 
-    def test_long_cli_uses_explicit_wall_deadline(self):
+    def test_source_direction_for_both_ports(self):
+        from tests import double_stub_local_fixture as fixture
+
+        f = fixture.f
+        beta = 2j*np.pi*f.FREQUENCIES/f.C0
+        spacing = fixture.geometry("thin-edge")[0]/8*1e-3
+        x = np.asarray(f.PLANES)[:, :, None]*1e-3
+        for port, sign in ((1, 1), (2, -1)):
+            # A matched traveling wave has no reflected voltage and unit
+            # transmission after removal of the phase between the planes.
+            v = np.exp(-sign*beta*x)
+            i = sign*v/f.Z0
+            data = dict(v=np.repeat(v[:, :, None, :], 3, axis=2),
+                        i=i[:, :, None, :]*np.exp(-sign*beta*np.array([[-.5], [.5]])*spacing))
+            with self.subTest(port=port):
+                reflection, through = absorber.directional(data, fixture, 8, port)
+                np.testing.assert_allclose(reflection, 0, atol=1e-12)
+                np.testing.assert_allclose(through, 1, atol=1e-12, rtol=0)
+
+    def test_reflected_wave_at_second_port(self):
+        from tests import double_stub_local_fixture as fixture
+
+        f = fixture.f
+        beta = 2j*np.pi*f.FREQUENCIES/f.C0
+        spacing = fixture.geometry("thin-edge")[0]/8*1e-3
+        incident = np.array([[.4, .6], [.8, 1.]])[:, :, None]*np.ones_like(beta)
+        reflected = incident*np.array([[.05j, .1], [.15, .2j]])[:, :, None]
+        data = dict(v=np.repeat((incident+reflected)[:, :, None, :], 3, axis=2),
+                    i=np.repeat(((reflected-incident)*np.cosh(beta*spacing/2)/f.Z0)[:, :, None, :], 2, axis=2))
+        gamma, through = absorber.directional(data, fixture, 8, 2)
+        np.testing.assert_allclose(gamma, (reflected/incident)[::-1, ::-1], atol=1e-12)
+        np.testing.assert_allclose(abs(through[:, 0]), [.6, .5], atol=1e-12)
+
+    def test_cli_can_only_shorten_wall_deadline(self):
         from tests import fixture_deadline
 
-        with tempfile.TemporaryDirectory() as directory, \
-                patch.object(sys, "argv", ["fixture", "run", "--out", directory,
-                                          "--cap-ns", "360", "--wall-seconds", "21600"]), \
-                patch.object(fixture_deadline, "launch") as launch:
-            absorber.main(supervise=True)
-            launch.assert_called_once_with("tests.double_stub_absorber_fixture", case_seconds=21600.)
+        with tempfile.TemporaryDirectory() as directory:
+            args = ["fixture", "run", "--out", directory, "--cap-ns", "360"]
+            for options, expected in (([], 1800), (["--wall-seconds", "60"], 60)):
+                with patch.object(sys, "argv", args+options), patch.object(fixture_deadline, "launch") as launch:
+                    absorber.main(supervise=True)
+                    launch.assert_called_once_with("tests.double_stub_absorber_fixture", case_seconds=expected)
+            with patch.object(sys, "argv", args+["--wall-seconds", "21600"]), \
+                    patch.object(fixture_deadline, "launch") as launch, patch.object(sys, "stderr"), \
+                    self.assertRaises(SystemExit) as error:
+                absorber.main(supervise=True)
+            self.assertEqual(error.exception.code, 2)
+            launch.assert_not_called()
 
 
 if __name__ == "__main__":

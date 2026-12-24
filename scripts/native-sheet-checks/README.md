@@ -44,6 +44,13 @@ matched PEC controls, two grids and the independent loss reference from
 
 ## Full-field stripline regression
 
+The stripline corner `run` command and both sheet impedance `acquire` commands
+use a single supervised worker with a 1,800 second deadline including setup
+and suspend. Retain timed-out records separately and exclude them from
+comparisons. Replay historical records with the exact source that wrote them.
+The original corner and impedance fixtures are in commits `8193d0f` and
+`254cdae` respectively. The readers verify fixture hashes.
+
 The CPU field fixture in `python/tests/stripline_corner_fixture.py` uses a finite
 rectangular strip, lossless dielectric, ideal ground planes and an ideal metal
 core shared by the PEC and conducting-sheet strip controls (Example 3.5).
