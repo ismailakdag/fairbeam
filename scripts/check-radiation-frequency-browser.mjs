@@ -86,13 +86,45 @@ try{
         const root=document.querySelector(surface),chart=root?.querySelector('[data-radiation-frequency] .chart'),body=root?.querySelector('.dock-body')||root;
         if(!chart||!body)return false;
         const c=chart.getBoundingClientRect(),b=body.getBoundingClientRect();
+        // useSize applies resizes on the next animation frame. Wait for the
+        // SVG coordinate system as well as the surrounding dock layout.
+        const svg=chart.querySelector('svg');
+        if (!svg || Math.abs(svg.width.baseVal.value-c.width)>1 || Math.abs(svg.height.baseVal.value-c.height)>1) return false;
         return c.top>=b.top-1&&c.bottom<=Math.min(b.bottom,innerHeight)+1&&c.left>=b.left-1&&c.right<=b.right+1;
       },surface);
       assert.deepEqual(await page.evaluate(auditInPage,`${surface} [data-radiation-frequency]`),[]);
       const bounds=await page.$eval(`${surface} [data-radiation-frequency] .chart`,e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height};});
       assert.ok(bounds.width>200&&bounds.height>100,'visible chart has usable area');
+      // Both traces have a stored gap at the middle frequency. The tooltip
+      // keeps both rows while the dots disappear and return with the pointer.
+      const chart = `${surface} [data-radiation-frequency] .chart`;
+      const labels = await page.$$eval(`${chart} .legend-item`, els => els.map(el => el.textContent));
+      assert.equal(labels.length, 2);
+      for (const port of [7, 19]) assert.equal(labels.filter(text => text.includes(`P${port}`)).length, 1);
+      assert.equal((await page.$$(`${chart} .c-points .c-point`)).length, 4, 'retain all isolated samples');
+      const line = await page.$eval(`${chart} svg .c-axis`, el => {
+        const r = el.getBoundingClientRect();
+        return {x:r.left, width:r.width, y:r.top-20};
+      });
+      for (const fraction of [0.1, 0.5, 0.9]) {
+        const x = line.x + fraction * line.width;
+        assert.ok(await page.evaluate(({chart,x,y}) => document.elementFromPoint(x,y)?.closest(`${chart} svg`) != null,
+          {chart,x,y:line.y}), `plot hit target at ${surface} ${x},${line.y}`);
+        await page.mouse.move(x, line.y);
+        await s.wait(`${chart} .chart-tip`);
+        const state = await page.$eval(chart, el => ({
+          values: [...el.querySelectorAll('.tip-row:not(.tip-extra) .tip-val')].map(v => v.textContent.trim()),
+          dots: el.querySelectorAll('.c-cross-dot').length,
+        }));
+        assert.equal(state.values.length, 2);
+        assert.equal(state.dots, fraction === 0.5 ? 0 : 2);
+        if (fraction === 0.5) assert.deepEqual(state.values, ['—', '—']);
+        else assert.ok(state.values.every(v => /\d/.test(v)));
+      }
+      await page.mouse.move(0, 0);
+      await s.waitFor(sel => !document.querySelector(sel), `${chart} .chart-tip`);
       await page.screenshot({path:join(out,`${surface==='.dock'?'viewer':'designer'}-${lang}.png`)});
-      outcomes.push({lang,surface,gaps:true,physicalPorts:[7,19],arUnit:'dB',syntheticOnly:true});
+      outcomes.push({lang,surface,gaps:true,hoverDots:[2,0,2],legendEntries:labels.length,physicalPorts:[7,19],arUnit:'dB',syntheticOnly:true});
     };
     await verify('.dock');
     await s.click('results.toolbar.copyData',{within:'.dock'});await s.wait('.dock-copy.copied');

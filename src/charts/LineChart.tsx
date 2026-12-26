@@ -83,7 +83,7 @@ export interface LineChartProps {
 export default function LineChart(props: LineChartProps) {
   let box: HTMLDivElement | undefined;
   const size = useSize(() => box);
-  const [hover, setHover] = createSignal<number | null>(null);
+  const [hoverIndex, setHover] = createSignal<number | null>(null);
   // the inspector's state lives in the chart's entry of the marker store (one per chart, not per quantity)
   const chartKey = () => (props.inspection ? props.inspection.chart ?? props.inspection.key : undefined);
   const inspector = () => chartMarkers.get(chartKey());
@@ -146,6 +146,18 @@ export default function LineChart(props: LineChartProps) {
   onCleanup(() => document.removeEventListener("keydown", onMarkerShortcut));
 
   const xs = () => props.series[0]?.x ?? [];
+  const hover = () => {
+    const i = hoverIndex();
+    return i !== null && Number.isFinite(xs()[i]) ? i : null;
+  };
+  // Dots and tooltip rows share one lookup per trace. Keep the same gap and
+  // tie rules even when traces have different frequency grids.
+  const hoverSamples = createMemo(() => {
+    const i = hover();
+    if (i === null) return [];
+    const x = xs()[i];
+    return props.series.map(s => nearestFinite(s, x));
+  });
   const xDom = createMemo<[number, number]>(() => {
     const x = xs();
     return x.length ? [x[0], x[x.length - 1]] : [0, 1];
@@ -615,11 +627,12 @@ export default function LineChart(props: LineChartProps) {
         <Show when={hover() !== null}>
           <line x1={sx(xs()[hover()!])} x2={sx(xs()[hover()!])} y1={M.t} y2={M.t + H()} class="c-cross" />
           <For each={props.series}>
-            {(s) => (
-              <Show when={nearestFinite(s, xs()[hover()!]) >= 0}>
-                <circle cx={sx(s.x[nearestFinite(s, xs()[hover()!])])} cy={sy(s.y[nearestFinite(s, xs()[hover()!])])} r={4} class="c-cross-dot" style={{ fill: `var(${s.color})` }} />
-              </Show>
-            )}
+            {(s, j) => {
+              const k = () => hoverSamples()[j()] ?? -1;
+              return <Show when={k() >= 0}>
+                <circle cx={sx(s.x[k()])} cy={sy(s.y[k()])} r={4} class="c-cross-dot" style={{ fill: `var(${s.color})` }} />
+              </Show>;
+            }}
           </For>
         </Show>
       </svg>
@@ -627,14 +640,17 @@ export default function LineChart(props: LineChartProps) {
         <div class="chart-tip" classList={{ "flip-x": tipFlip() }} style={{ left: `${tipLeft()}px`, top: `${M.t + 4}px` }}>
           <div class="tip-head">{tx(xs()[hover()!])} {xUnit() || `· ${xLabelShown()}`}</div>
           <For each={props.series}>
-            {(s) => (
-              <div class="tip-row">
+            {(s, j) => {
+              const k = () => hoverSamples()[j()] ?? -1;
+              return <div class="tip-row">
                 <span class="tip-key" style={seriesKeyStyle(s)} />
-                <span class="tip-val">{nearestFinite(s, xs()[hover()!]) >= 0 ? `${ty(s.y[nearestFinite(s, xs()[hover()!])])} ${yUnit()}`.trim() : "—"}</span>
-                <span class="tip-lbl">{nearestFinite(s, xs()[hover()!]) >= 0 && s.x[nearestFinite(s, xs()[hover()!])] !== xs()[hover()!] ? tx(s.x[nearestFinite(s, xs()[hover()!])]) : ""}</span>
+                <span class="tip-val" classList={{ "tip-gap": k() < 0 }}>{k() >= 0 ? `${ty(s.y[k()])} ${yUnit()}`.trim() : "—"}</span>
+                <Show when={k() >= 0 && s.x[k()] !== xs()[hover()!]}>
+                  <span class="tip-lbl">{tx(s.x[k()])}</span>
+                </Show>
                 <span class="tip-lbl">{s.label}</span>
-              </div>
-            )}
+              </div>;
+            }}
           </For>
           <For each={props.extra?.(hover()!) ?? []}>
             {(r) => (
