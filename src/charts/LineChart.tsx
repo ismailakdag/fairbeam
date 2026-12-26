@@ -4,8 +4,8 @@ import { useSize } from "./useSize";
 import { declutter, type LabelBox, localDecimal, minus, MONO_ADVANCE, SANS_ADVANCE } from "./labels";
 import { findResonances, globalExtrema, isReflectionTrace, nearestFiniteSample, nextMinimum, pickTraceSample } from "./markerMath";
 import { chartMarkers, markSeries, nextMarkId, toggleMarkerMode, type ChartMarkers, type UserMark } from "./markerMode";
-import { ghzPlain } from "../lib/format";
-import { displayUnits, FREQUENCY_UNITS } from "../lib/displayUnits";
+import { ghzPlain, shownFrequency } from "../lib/format";
+import { displayUnits } from "../lib/displayUnits";
 import { t, tEn } from "../i18n";
 import NumberField from "../components/NumberField";
 import { nearestStoredIndex } from "./storedSamples";
@@ -231,13 +231,14 @@ export default function LineChart(props: LineChartProps) {
   // axis ticks use step-aware precision (0, −10, −20 rather than 0.0, −10.0); tooltips use x/yFormat
   // a GHz axis is shown in the chosen frequency unit (src/lib/displayUnits.ts): the data stay in GHz,
   // the ticks, tooltips and axis title are scaled (a power of ten, so the ticks stay round)
-  const xScale = () => unitOf(props.xLabel) === "GHz" ? 1 / FREQUENCY_UNITS[displayUnits().frequency] : 1;
-  const xLabelShown = () => xScale() === 1 ? props.xLabel : props.xLabel.replace(/\(GHz\)\s*$/, `(${displayUnits().frequency})`);
-  const fx = (v: number) => localDecimal(minus(tickLabel(v * xScale(), ((xTicks()[1] ?? 1) - (xTicks()[0] ?? 0)) * xScale())));
+  const frequencyAxis = () => unitOf(props.xLabel) === "GHz";
+  const shownX = (v: number) => frequencyAxis() ? shownFrequency(v) : v;
+  const xLabelShown = () => !frequencyAxis() || displayUnits().frequency === "GHz" ? props.xLabel : props.xLabel.replace(/\(GHz\)\s*$/, `(${displayUnits().frequency})`);
+  const fx = (v: number) => localDecimal(minus(tickLabel(shownX(v), shownX((xTicks()[1] ?? 1) - (xTicks()[0] ?? 0)))));
   const fy = (v: number) => localDecimal(minus(tickLabel(v, (yTicks()[1] ?? 1) - (yTicks()[0] ?? 0))));
   // plain: with the decimal point (the copied marker table); tx/ty: as shown. A frequency in GHz has one
   // format everywhere it is read off a chart (four significant digits: lib/format.ts ghzPlain)
-  const txPlain = (v: number) => (unitOf(props.xLabel) === "GHz" ? ghzPlain(v * xScale()) : props.xFormat ? props.xFormat(v) : v.toFixed(4));
+  const txPlain = (v: number) => (frequencyAxis() ? ghzPlain(shownFrequency(v)) : props.xFormat ? props.xFormat(v) : v.toFixed(4));
   const tyPlain = (v: number) => minus((props.yFormat ?? ((n: number) => n.toFixed(2)))(v));
   const tx = (v: number) => localDecimal(txPlain(v));
   const ty = (v: number) => localDecimal(tyPlain(v));

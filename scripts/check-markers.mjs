@@ -116,7 +116,7 @@ assert.ok(resonances.some(r => Math.abs(r.low - bundle.results.bands[0].f_lo) <=
 // ---- one format for a frequency read off a chart: four significant digits in GHz, from one helper (the
 // readouts, the marker table, the S11 tooltip, the Smith tooltip and labels, the tree's monitor nodes)
 {
-  const { ghzDigits, ghzPlain, freqText, shownFreqText } = await import('../src/lib/format.ts');
+  const { ghzDigits, ghzPlain, freqText, shownFreqText, shownFrequency } = await import('../src/lib/format.ts');
   const { defaultUnits, setDefaultUnits } = await import('../src/lib/displayUnits.ts');
   assert.deepEqual([2.4036, 11.1634, 0.86704, 123.45].map(ghzPlain), ['2.404', '11.16', '0.8670', '123.5']);
   assert.equal(ghzDigits(-0.2196), 4, 'a difference of frequencies');
@@ -125,6 +125,7 @@ assert.ok(resonances.some(r => Math.abs(r.low - bundle.results.bands[0].f_lo) <=
   try {
     for (const [frequency, hz, expected] of [['GHz', 2.4036e9, '2.404'], ['MHz', 7.1e6, '7.100'], ['kHz', 12345, '12.35']]) {
       setDefaultUnits({ frequency });
+      assert.equal(ghzPlain(shownFrequency(hz / 1e9)), expected, 'plain chart readout agrees even on a rounding boundary');
       assert.equal(shownFreqText(hz / 1e9), expected, 'marker label uses the selected unit');
       assert.equal(freqText(hz), expected + ' ' + frequency, 'Smith tooltip agrees with marker label');
     }
@@ -132,8 +133,9 @@ assert.ok(resonances.some(r => Math.abs(r.low - bundle.results.bands[0].f_lo) <=
     setDefaultUnits(saved);
   }
   const chart = readFileSync(new URL('../src/charts/LineChart.tsx', import.meta.url), 'utf8');
-  assert.ok(chart.includes('const xScale = () => unitOf(props.xLabel) === "GHz" ? 1 / FREQUENCY_UNITS[displayUnits().frequency] : 1;'), 'scale only axes stored in GHz');
-  assert.ok(chart.includes('const txPlain = (v: number) => (unitOf(props.xLabel) === "GHz" ? ghzPlain(v * xScale())'), 'format the scaled frequency in tooltips and the table');
+  assert.ok(chart.includes('const frequencyAxis = () => unitOf(props.xLabel) === "GHz";') &&
+    chart.includes('const shownX = (v: number) => frequencyAxis() ? shownFrequency(v) : v;'), 'scale only axes stored in GHz');
+  assert.ok(chart.includes('const txPlain = (v: number) => (frequencyAxis() ? ghzPlain(shownFrequency(v))'), 'format the scaled frequency in tooltips and the table');
   assert.ok(/const fxCellPlain = \(v: number\) => minus\(txPlain\(v\)\);/.test(chart), 'the marker table uses the same');
   const smith = readFileSync(new URL('../src/charts/SmithChart.tsx', import.meta.url), 'utf8');
   assert.ok(/<div class="tip-head">\{freqText\(props\.f\[hover\(\)!\]\)\}<\/div>/.test(smith), 'the Smith tooltip');
