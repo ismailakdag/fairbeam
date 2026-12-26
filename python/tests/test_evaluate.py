@@ -68,6 +68,27 @@ def make_sim(boundaries):
 
 
 class EvaluateTest(unittest.TestCase):
+    def test_nonfinite_raw_probe_is_rejected_before_downsampling_or_nf2ff(self):
+        # No progress line is guaranteed on a fast run. Index 1 is skipped by
+        # the 3000 to 1500 sample preview, and the stub spectra remain finite.
+        for name, bad in (("ut_tot", np.nan), ("it_tot", np.inf)):
+            with self.subTest(signal=name):
+                class InvalidPort(StubPort):
+                    def CalcPort(self, sim_path, f):
+                        super().CalcPort(sim_path, f)
+                        getattr(self, name)[1] = bad
+
+                sim = make_sim(["PML_8"] * 6)
+                sim.run_stats = {"converged": True}
+                sim.results = {"old": True}
+                sim._port_objs = [InvalidPort()]
+                with self.assertRaisesRegex(RuntimeError, "non-finite.*port 1"):
+                    sim.evaluate(n_freq=5)
+                self.assertIsNone(sim.results)
+                self.assertIsNone(sim.sim_path)
+                self.assertEqual(sim.run_stats, {})
+                self.assertEqual(sim.nf2ff.calls, [])
+
     def test_complex_rf_samples_keep_precision_through_json(self):
         values = np.array([1.234567890123456e-12 - 3.456789012345678e-13j,
                            0.1234567890123456 + 0.2345678901234567j,
