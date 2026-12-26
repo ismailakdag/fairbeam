@@ -57,11 +57,33 @@ class NonfiniteNativeEnergy(unittest.TestCase):
 
     def test_native_nan_is_rejected_and_previous_statistics_are_cleared(self):
         sim = self.simulation()
+        sim.results = {"ports": {"1": {}}}
         with self.assertRaisesRegex(RuntimeError, "non-finite.*energy") as caught:
             self.run_logged(sim, self.SAMPLE + self.TIMING)
         self.assertIn("-nan(ind)", str(caught.exception))
         self.assertEqual(sim.run_stats, {})
+        self.assertIsNone(sim.sim_path)
+        self.assertIsNone(sim.results)
+        with self.assertRaisesRegex(RuntimeError, r"run\(\) first"):
+            sim.evaluate()
         sim.fdtd.Run.assert_called_once()
+
+    def test_shared_parser_rejects_invalid_energy_even_on_early_stop(self):
+        # The stock and periodic cell workers consume the native log directly.
+        early = self.TIMING.replace("2000000", "190000")
+        for token in ("-nan(ind)", "inf", "-Infinity"):
+            with self.subTest(token=token), self.assertRaisesRegex(RuntimeError, "non-finite.*energy"):
+                _parse_log(self.SAMPLE.replace("-nan(ind)", token) + early, -70., 2000000)
+
+    def test_native_exception_invalidates_a_previous_run(self):
+        sim = self.simulation()
+        sim.results, sim.sim_path = {"valid": True}, "previous"
+        sim.fdtd.Run.side_effect = RuntimeError("interrupted native acquisition")
+        with self.assertRaisesRegex(RuntimeError, "interrupted native acquisition"):
+            self.run_logged(sim, "")
+        self.assertIsNone(sim.sim_path)
+        self.assertIsNone(sim.results)
+        self.assertEqual(sim.run_stats, {})
 
     def test_portable_nonfinite_linear_values_are_rejected(self):
         for token in ("nan", "NaN", "+nan", "-nan(ind)", "inf", "+Inf", "-Infinity"):

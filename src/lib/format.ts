@@ -13,9 +13,12 @@ export { ghzDigits };
 export const ghzPlain = (ghz: number) => (Number.isFinite(ghz) ? ghz.toFixed(ghzDigits(ghz)) : "—");
 /** A frequency given in GHz, four significant digits, in the UI language's decimal separator. */
 export const ghzText = (ghz: number) => (Number.isFinite(ghz) ? fmt.fixed(ghz, ghzDigits(ghz)) : "—");
+// Use the same division for every readout. Multiplying by the reciprocal instead
+// can change the last displayed digit, e.g. for 12,345 Hz shown in kHz.
+export const shownFrequency = (ghz: number) => ghz / FREQUENCY_UNITS[displayUnits().frequency];
 /** A frequency given in GHz as a number in the chosen frequency unit (lib/displayUnits.ts), four
  * significant digits, without the unit: the labels on a frequency axis shown in that unit. */
-export const shownFreqText = (ghz: number) => ghzText(ghz / FREQUENCY_UNITS[displayUnits().frequency]);
+export const shownFreqText = (ghz: number) => ghzText(shownFrequency(ghz));
 /** A frequency given in Hz as display text with its unit, in the chosen unit: "2.404 GHz", "7.1 MHz". */
 export const freqText = (hz: number) => `${shownFreqText(hz / 1e9)} ${displayUnits().frequency}`;
 

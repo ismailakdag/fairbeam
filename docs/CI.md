@@ -19,28 +19,35 @@ Finish edits and local checks before asking hosted CI to qualify the final commi
    cancels its automatic full run and returns to editing checks. A separately dispatched run
    has its own concurrency group and should not be started alongside an automatic full run.
 
-Documentation/site-only PRs and pushes run web/documentation/site checks without a Windows
-runner. Both web builds start with the TypeScript check. Application draft guards run it
+Documentation/site-only PRs and pushes run web, documentation links and site checks without
+allocating a Windows runner. This includes Markdown guides under `agent-skills/`, `AGENTS.md`
+and the specific research and Python guides listed in `scripts/ci-scope.mjs`. Changing a
+script alongside a guide still selects application checks. Application runs retain the
+result export checks. Both web builds start with the TypeScript check. Application draft guards run it
 directly. The web checks finish before Windows starts, so a manifest or static-check failure
 does not consume a native runner. There is no scheduled/nightly GitHub workflow.
 
-After a normal merge, the planner compares the final merge tree with the PR head tree.
-Application changes require a successful `ci.yml` PR or manual run at that exact head with
-successful `plan`, `web`, `windows` and `gate` jobs. A draft with Windows skipped cannot
-qualify application changes.
+Reopening an unchanged PR or switching its draft status can reuse a successful PR run
+for the same PR number, head, base, tested tree and scope. A new head or newly opened PR
+runs the selected checks. A deferred editing run cannot qualify a PR. The web job verifies
+its checked-out tree and records the PR number, base and tree in the step name. The planner
+also validates any PR references returned by Actions, which can omit them for forks.
 
-For documentation-only changes, marking the PR ready or merging it can reuse a successful
-PR run at the same head, base and tested tree. The Actions job records must show successful
-`plan`, `web` and `gate`, skipped `windows`, and successful checkout verification and site
-build steps. The verification step records the PR number, base and checked tree in its
-name. The planner checks the PR number when marking ready and validates any PR references
-returned by Actions, which can omit them for forks. Push reuse also requires the previous
-main tip to match the tested base.
+Reuse requires successful `plan`, `web` and `gate` jobs. Application changes also require
+a successful `windows` job. Documentation requires a successful site build and skipped
+`windows`. A run that reused evidence cannot itself serve as evidence.
+
+After a normal merge, the planner requires the previous main tip as the first parent and
+compares the final merge tree with the PR head tree. PR evidence must also match that
+base and tree. For application changes a successful full manual run on the exact head
+can also qualify the merge. Manual dispatch itself always runs all checks.
 
 A direct push, changed tree or unavailable evidence runs the checks for that scope.
 Unknown paths or unavailable diffs require full qualification. The summary records the
 decision and the final `gate` fails when any required job fails or is cancelled.
 
+The planning job checks out just the CI scripts and package manifest while keeping
+Git history for merge and path checks. Test jobs use the complete working tree.
 The openEMS download archive is cached by OS/architecture, Python ABI and upstream tag;
 installation still runs each time. npm uses its download cache, never shared node_modules.
 Failure artifacts and smoke bundles are retained for seven days.

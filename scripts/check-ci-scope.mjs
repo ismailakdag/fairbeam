@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync, writeFileSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {classify, planPullRequest, verifiedMergeReuse, hasFullQualification, hasDocsQualification} from './ci-scope.mjs';
+import {classify, planPullRequest, verifiedMergeReuse, canReusePrChecks, hasQualification} from './ci-scope.mjs';
 for (const files of [['README.md'],['docs/BUNDLE.md','docs/tr/BUNDLE.md'],['landing/index.html'],['examples/drawings/dipole.svg']]) assert.deepEqual(classify(files),{full:false,native:false});
 for (const file of ['src/designer/runResults.ts','api/ping.js','public/projects/index.json','design-system/tokens.css']) assert.deepEqual(classify([file]),{full:true,native:true});
 for (const file of ['python/fairbeam/server.py','src-tauri/src/lib.rs','package-lock.json','scripts/check-ci-scope.mjs','.github/workflows/ci.yml','new-unknown-folder/input.dat']) assert.deepEqual(classify([file]),{full:true,native:true});
@@ -19,18 +19,29 @@ for (const file of ['.github/workflows/ci.yml','scripts/ci-scope.mjs','scripts/c
 const successJobs = ['plan','web','windows','gate'].map(name=>({name,status:'completed',conclusion:'success'}));
 const evidenceRequest = ({event='pull_request',sha='reviewed',jobs=successJobs,run={},ok=true,total=jobs.length}={}) => async url => ({ok,json:async()=>url.includes('/jobs?')
   ? {jobs,total_count:total} : {workflow_runs:url.includes(`event=${event}&`) ? [{id:17,event,head_sha:sha,conclusion:'success',...run}] : []}});
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest()),true);
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({event:'workflow_dispatch'})),true);
-for (const conclusion of ['skipped','cancelled','failure',null]) {
-  const jobs=successJobs.map(j=>j.name==='windows'?{...j,conclusion}:j);
-  assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({jobs})),false,'green draft/partial run cannot qualify');
+for (const file of ['AGENTS.md','agent-skills/README.md','agent-skills/skills/example/SKILL.md',
+  'python/README.md','scripts/native-sheet-checks/complex-impedance.md','scripts/native-cpw/README.md']) {
+  assert.deepEqual(classify([file]),{full:false,native:false},file);
+  assert.equal(classify([file,'python/tests/test_engine.py']).full,true);
 }
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({sha:'other'})),false);
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({ok:false})),false);
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({jobs:[...successJobs,successJobs[2]]})),false);
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',evidenceRequest({total:101})),false);
-assert.equal(await hasFullQualification('reviewed','test/repo','fixture',async()=>{throw new Error('offline')}),false);
-assert.equal(await hasFullQualification('reviewed','test/repo','',async()=>{throw new Error('must not request')}),false);
+for (const file of ['agent-skills/skills/test.py','agent-skills/file.MD','agent-skills/script.md.js',
+  'agent-skills/../file.md','scripts/new/README.md','.github/pull_request_template.md','AGENTS.md\n']) {
+  assert.equal(classify([file]).full,true,file);
+}
+const docPlan = planPullRequest(['docs/CI.md'],true);
+const fullPlan = planPullRequest(['src/main.tsx'],false);
+const deferred = planPullRequest(['src/main.tsx'],true);
+const policy = planPullRequest(['scripts/ci-scope.mjs'],true);
+for (const [action,draft,plan] of [['reopened',true,docPlan],['reopened',false,fullPlan],
+  ['ready_for_review',false,fullPlan],['ready_for_review',false,docPlan],
+  ['converted_to_draft',true,docPlan],['converted_to_draft',true,policy]]) {
+  assert.equal(canReusePrChecks(action,draft,plan),true);
+}
+for (const [action,draft,plan] of [['opened',false,fullPlan],['synchronize',false,docPlan],
+  ['reopened',undefined,fullPlan],['reopened',true,deferred],['converted_to_draft',true,deferred],
+  ['ready_for_review',true,docPlan],['converted_to_draft',false,docPlan]]) {
+  assert.equal(canReusePrChecks(action,draft,plan),false);
+}
 const head = 'a'.repeat(40);
 const docsProof = {number:453,base:'b'.repeat(40),tree:'c'.repeat(40)};
 const run = {status:'completed',path:'.github/workflows/ci.yml',
@@ -40,7 +51,44 @@ const steps = [`Verify docs PR 453 base ${docsProof.base} tree ${docsProof.tree}
 const docsJobs = (webSteps=steps) => successJobs.map(j=>j.name==='windows' ? {...j,conclusion:'skipped'} :
   j.name==='web' ? {...j,steps:webSteps} : j);
 const docsRequest = (overrides={}) => evidenceRequest({sha:head,jobs:docsJobs(),run,...overrides});
-const qualifiesDocs = (proof=docsProof, overrides={}) => hasDocsQualification(head,'test/repo','fixture',proof,docsRequest(overrides));
+const qualifiesDocs = (proof=docsProof, overrides={}) =>
+  hasQualification(head,'test/repo','fixture',{...proof,scope:'docs'},docsRequest(overrides));
+const fullStep = {...steps[0],name:steps[0].name.replace('Verify docs','Verify full')};
+const fullJobs = (webSteps=[fullStep]) => successJobs.map(j=>j.name==='web' ? {...j,steps:webSteps} : j);
+const fullProof = {...docsProof,scope:'full'};
+const mergeProof = {scope:'full',base:fullProof.base,tree:fullProof.tree};
+const qualifiesFull = (proof=fullProof, overrides={}) => hasQualification(head,'test/repo','fixture',proof,
+  evidenceRequest({sha:head,run,jobs:fullJobs(),...overrides}));
+assert.equal(await qualifiesFull(),true);
+assert.equal(await qualifiesFull(mergeProof),true);
+assert.equal(await qualifiesFull(fullProof,{run:{...run,pull_requests:[]}}),true);
+for (const change of [{number:454},{head:{sha:'other'}},{base:{sha:head}}]) {
+  const refs = [{...run.pull_requests[0],...change}];
+  assert.equal(await qualifiesFull(fullProof,{run:{...run,pull_requests:refs}}),false);
+}
+assert.equal(await qualifiesFull(fullProof,{event:'workflow_dispatch'}),false,'dispatch cannot qualify a PR transition');
+assert.equal(await qualifiesFull(mergeProof,{event:'workflow_dispatch',jobs:successJobs}),true);
+assert.equal(await qualifiesFull(mergeProof,{event:'workflow_dispatch',sha:'other'}),false);
+for (const change of [{number:452},{base:head},{tree:head},{tree:null},{scope:'docs'},{scope:undefined}]) {
+  assert.equal(await qualifiesFull({...fullProof,...change}),false);
+}
+assert.equal(await qualifiesFull({...mergeProof,tree:head}),false,'old PR test tree cannot qualify a later revert');
+for (const values of [[],[fullStep,fullStep],[steps[0]],[fullStep,steps[0]],
+  [{...fullStep,status:'in_progress'}],[{...fullStep,conclusion:'failure'}],[{...fullStep,conclusion:'skipped'}]]) {
+  assert.equal(await qualifiesFull(fullProof,{jobs:fullJobs(values)}),false);
+}
+for (const name of ['web','windows','gate','plan']) {
+  for (const conclusion of ['skipped','cancelled','failure',null]) {
+    const jobs=fullJobs().map(j=>j.name===name?{...j,conclusion}:j);
+    assert.equal(await qualifiesFull(fullProof,{jobs}),false,'deferred, reused and partial jobs cannot qualify');
+  }
+}
+for (const change of [{sha:'other'},{ok:false},{total:101},{jobs:[...fullJobs(),successJobs[2]]},
+  {run:{...run,path:'other.yml'}},{run:{...run,status:'queued'}},{run:{...run,pull_requests:[...run.pull_requests,...run.pull_requests]}}]) {
+  assert.equal(await qualifiesFull(fullProof,change),false);
+}
+assert.equal(await hasQualification(head,'test/repo','fixture',fullProof,async()=>{throw new Error('offline')}),false);
+assert.equal(await hasQualification(head,'test/repo','',fullProof,async()=>{throw new Error('must not request')}),false);
 assert.equal(await qualifiesDocs(),true);
 for (const name of ['plan','web','gate','windows']) {
   for (const field of [{status:'in_progress'},{conclusion:'cancelled'},{conclusion:'failure'}]) {
@@ -60,8 +108,8 @@ for (const invalid of [[],[steps[0]],[steps[1]],[...steps,steps[0]],[...steps,st
   [{...steps[0],conclusion:'skipped'},steps[1]],[steps[0],{...steps[1],conclusion:'failure'}]]) {
   assert.equal(await qualifiesDocs(docsProof,{jobs:docsJobs(invalid)}),false,'require both verified docs steps');
 }
-assert.equal(await hasFullQualification(head,'test/repo','fixture',docsRequest()),false,'docs cannot qualify application code');
-assert.equal(await hasDocsQualification(head,'test/repo','',docsProof,docsRequest()),false);
+assert.equal(await hasQualification(head,'test/repo','fixture',fullProof,docsRequest()),false,'docs cannot qualify application code');
+assert.equal(await hasQualification(head,'test/repo','',{...docsProof,scope:'docs'},docsRequest()),false);
 const {scripts} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),'utf8'));
 for (const build of ['build','build:site']) assert.match(scripts[build],/^npm run typecheck\s*&&/,'both web builds must typecheck');
 const git = ({parents='merge base reviewed', same=true}={}) => args => args[0]==='rev-list' ? parents : args[1]==='merge^{tree}' || same ? 'tree' : 'changed';

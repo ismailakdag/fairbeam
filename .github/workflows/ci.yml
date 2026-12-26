@@ -36,7 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Keep the ancestry for merge-base and tree checks. The planner only reads these files.
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /scripts/ci-*.mjs
+            /scripts/check-ci-*.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -94,14 +100,19 @@ jobs:
         if: needs.plan.outputs.full == 'true'
         run: node scripts/check-ci-web.mjs
       - name: Result export contracts
+        if: needs.plan.outputs.docs != 'true'
         run: |
           node --experimental-strip-types scripts/check-result-data.mjs
           node --experimental-strip-types scripts/check-result-touchstone.mjs
           node --experimental-strip-types scripts/check-result-compare.mjs
       - run: npm run -s check:docs-translations
       - run: npm run -s check:docs-highlight
-      - name: Verify docs PR ${{ github.event.pull_request.number }} base ${{ github.event.pull_request.base.sha }} tree ${{ needs.plan.outputs.tree }}
-        if: needs.plan.outputs.docs == 'true' && github.event_name == 'pull_request'
+      # Full runs already include this in check:exports.
+      - name: Check documentation links
+        if: needs.plan.outputs.docs == 'true'
+        run: npm run -s check:links
+      - name: Verify ${{ needs.plan.outputs.docs == 'true' && 'docs' || 'full' }} PR ${{ github.event.pull_request.number }} base ${{ github.event.pull_request.base.sha }} tree ${{ needs.plan.outputs.tree }}
+        if: needs.plan.outputs.deferred != 'true' && github.event_name == 'pull_request'
         env:
           EXPECTED_TREE: ${{ needs.plan.outputs.tree }}
         run: test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"

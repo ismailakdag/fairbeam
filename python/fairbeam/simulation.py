@@ -697,6 +697,12 @@ class Simulation:
                               steps=steps, native_sha256=native_sha256, reference_ohm=reference_ohm,
                               threads=threads, echo=echo, setup_only=setup_only)
 
+    def _invalidate_run(self) -> None:
+        """Prevent evaluating or exporting an old or partially written solver result."""
+        self.sim_path = None
+        self.run_stats = {}
+        self.results = None
+
     @_serialized_native_run
     def run(self, sim_path: str, threads: int = 0, echo: bool = True, engine: str = "cpu",
             exact: bool | None = None, *, on_output_line=None, **openems_kw) -> dict:
@@ -742,7 +748,8 @@ class Simulation:
         if os.path.exists(os.path.join(sim_path, MANIFEST)):
             raise ValueError("retained NF2FF source already exists; use a new run name")
         os.makedirs(sim_path, exist_ok=True)
-        self.sim_path = sim_path
+        # Native cleanup may overwrite previous probes even when Run raises.
+        self._invalidate_run()
         if getattr(self, "retain_nf2ff", False):
             from .nf2ff_archive import recording_descriptor
             self._retained_nf2ff = recording_descriptor(self)
@@ -770,15 +777,9 @@ class Simulation:
         # The native binding returns a nonzero setup code without raising.
         # A successful field run returns None, and setup-only success returns 0.
         if isinstance(setup_code, (int, np.integer)) and setup_code != 0:
-            self.run_stats = {}
-            self.sim_path = None
             detail = "\n".join(text.strip().splitlines()[-10:])[-2000:]
             raise RuntimeError(f"openEMS setup failed with error code {setup_code}."
                                + ("\n" + detail if detail else ""))
-        if bad_energy := _nonfinite_energy(text):
-            self.run_stats = {}
-            raise RuntimeError("openEMS reported non-finite linear energy; numerical run failed.\n"
-                               + bad_energy)
         stats = _parse_log(text, self.end_criteria_db, self.max_timesteps,
                            gaussian=self.excitation["type"] == "gaussian")
         if stats.get("timestep_s") and self.excitation["type"] == "gaussian-derivative":
@@ -805,6 +806,7 @@ class Simulation:
                 stats["dispersion_problems"] = problems
                 for msg in problems:
                     print(f"fairbeam: warning: dispersive material {msg}", file=sys.stderr, flush=True)
+        self.sim_path = sim_path
         self.run_stats = stats
         return stats
 
@@ -828,6 +830,13 @@ class Simulation:
             if p_meta.get("type") == "coaxial":
                 native_coax_z = np.asarray(p.Z_ref, dtype=complex).copy()
                 p.CalcPort(self.sim_path, f, ref_impedance=p_meta["R"])
+            # A fast run may have no energy line. Check all available time samples
+            # before decimation. Derived RF ratios can legitimately be singular.
+            for signal in ("ut_tot", "it_tot"):
+                samples = getattr(p, signal, None)
+                if samples is not None and not np.isfinite(samples).all():
+                    self._invalidate_run()
+                    raise RuntimeError(f"openEMS returned non-finite {signal} samples on port {p_meta['number']}.")
             factor = self._calibrate_waveguide_port(p_meta, p)
             s11 = p.uf_ref / p.uf_inc
             zin = p.uf_tot / p.if_tot
@@ -1699,8 +1708,8 @@ def _nonfinite_energy(text: str) -> str | None:
 def _parse_log(text: str, end_db: float, max_timesteps: int | None = None, *, gaussian: bool = False) -> dict:
     """Run statistics from openEMS' captured output.
 
-    Convergence is decided from the timestep count, not from the log text: a run can only stop
-    before ``max_timesteps`` through the energy end criterion. openEMS prints the "Max. number of
+    Reject invalid linear energy before inferring convergence from the timestep count.
+    An early stop is otherwise treated as an energy stop. openEMS prints the "Max. number of
     timesteps was reached" warning only for its own Gaussian excitation (not for the custom
     Gaussian-derivative pulse), and prints "Energy:" lines only every ~4 s of wall time, so a fast
     run may have none. Then the final energy is only known to be at most the criterion
@@ -1708,6 +1717,9 @@ def _parse_log(text: str, end_db: float, max_timesteps: int | None = None, *, ga
     GPU engine logs every few thousand timesteps): a converged run stopped *because* the energy
     reached the criterion, so that older, higher sample is not the final energy.
     """
+    if bad_energy := _nonfinite_energy(text):
+        raise RuntimeError("openEMS reported non-finite linear energy; numerical run failed.\n"
+                           + bad_energy)
     s: dict = {"log_tail": text.strip().splitlines()[-12:]}
     if m := _RE["size"].search(text):
         s["grid"] = [int(m.group(i)) for i in (1, 2, 3)]

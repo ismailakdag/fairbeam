@@ -25,7 +25,8 @@ export default function RadiationFrequencyView(props: { b: Bundle; runs?: { labe
     const series: Series[] = records().map(d => ({ id: d.id, label: `${d.label} · ${t("radiation.coarse")}`, color: d.color, x: d.samples.map(s => s.f / 1e9), y: d.samples.map(s => s.values[q] ?? NaN) }));
     const points: PointSeries[] = records().flatMap(d => {
       const isolated = d.samples.filter((s, i, all) => s.values[q] !== null && all[i - 1]?.values[q] == null && all[i + 1]?.values[q] == null);
-      return isolated.length ? [{ id: `isolated-${d.id}`, label: `${d.label} · ${t("radiation.coarse")}`, color: d.color, shape: "circle" as const, x: isolated.map(s => s.f / 1e9), y: isolated.map(s => s.values[q]!) }] : [];
+      // These points belong to the coarse trace already listed in the legend.
+      return isolated.length ? [{ id: `isolated-${d.id}`, label: `${d.label} · ${t("radiation.coarse")}`, color: d.color, shape: "circle" as const, hideLegend: true, x: isolated.map(s => s.f / 1e9), y: isolated.map(s => s.values[q]!) }] : [];
     });
     points.push(...runs().flatMap((r, k) => {
       const stored = radiationPatternPoints(r.bundle);
